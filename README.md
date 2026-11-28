@@ -2,7 +2,7 @@
 
 ```bash
 npm ci
-npm test                      # 67 offline tests, no keys needed
+npm test                      # 68 offline tests, no keys needed
 node server.js                # demo sign-up flow on http://localhost:8787 (codes print to the console)
 ```
 
