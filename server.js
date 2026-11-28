@@ -112,7 +112,6 @@ function findSession(req) {
   const sid = /(?:^|;\s*)sid=([\w-]+)/.exec(req.headers.cookie ?? "")?.[1];
   const s = sid && sessions.get(sid);
   if (!s || Date.now() - s.createdAt > SESSION_TTL_MS) return null;
-  s.lastUsed = Date.now();
   return s;
 }
 
@@ -279,6 +278,7 @@ const server = createServer(async (req, res) => {
       const s = findSession(req);
       if (!s) return fail(res, 403, "Your session expired. Reload the sign-up page.");
       if (!allowPost(clientKey(req))) return fail(res, 429, "Too many requests. Try again in a few minutes.");
+      s.lastUsed = Date.now(); // only a submission counts as use; reloading the form does not
       const form = await readForm(req);
 
       if (req.url === "/start") {

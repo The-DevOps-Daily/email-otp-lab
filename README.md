@@ -57,6 +57,10 @@ node scripts/07-replay-real-token.js
 - `server.js` is a single-process demo: sessions, limits and codes live in memory. It treats an IPv4 address or an IPv6 /64 as one client for every limit. It creates sessions only when it renders the form, rate limited per client. A client with 20 live sessions gets 429 and nothing is evicted for it. At the global cap it evicts only a session that is idle and has not progressed (no email, not verified, unused for 2 minutes) from a client that holds more than one, and otherwise answers 503. It refuses cross-site posts by `Origin`, validates the email, and applies a per-client request budget and a cap of 8 concurrent verifications (released only when the verification itself ends) before any token work. Every in-memory store is bounded. It is meant to run directly, not behind a proxy, because its per-IP limits use the socket address.
 - The demo log rotates through five files and rate-limits the events an unverified client can trigger. In production, send these events to an append-only log sink instead of local files.
 
+## Limits
+
+This is a single-process demo: sessions, rate limits and codes live in one process's memory. The per-client caps (an IPv4 address or an IPv6 /64) stop one client from using up the server. A flood from many addresses can still fill the global session cap, and then new visitors get 503. In production, keep sessions in a shared store and put a CDN or WAF rate limit in front of the app.
+
 ## Results (28 and 29 November 2026)
 
 Lab results, labelled by the commit that produced them (`git_commit` in each JSON report; `server-log.jsonl` and `sd-jwt-versions.txt` come from the 3de32b6 browser session). Later commits changed only the demo server's request limits, not the verifier or the scripts' output. Mail: commit `e033d94`, one message per variant and provider, Amazon SES on the sending and the receiving side. Browser, replay and WebOTP: commit `3de32b6`, Chrome for Testing 159.0.8154.6 from Playwright 1.65.1.
