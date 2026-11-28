@@ -1,0 +1,67 @@
+{
+  "code_sha": "49136d0a23427e97",
+  "git_commit": "3de32b6",
+  "token": {
+    "length": 781,
+    "iss": "https://rowan.fyi",
+    "evt_alg": "Ed25519",
+    "kb_alg": "Ed25519",
+    "kb_aud": "http://localhost:8787",
+    "evt_kid": "demo-key-2026",
+    "disclosures": 0
+  },
+  "rows": [
+    {
+      "case": "same site, same session",
+      "expected_nonce": "token's nonce",
+      "expected_audience": "http://localhost:8787",
+      "ours": {
+        "accepted": true,
+        "iss": "https://rowan.fyi"
+      },
+      "chrome_guide_snippet": {
+        "accepted": true,
+        "kb_checked": false
+      }
+    },
+    {
+      "case": "same site, another session (replay)",
+      "expected_nonce": "a-different-session-nonce",
+      "expected_audience": "http://localhost:8787",
+      "ours": {
+        "accepted": false,
+        "reason": "signature: Verify Error: Invalid Nonce"
+      },
+      "chrome_guide_snippet": {
+        "accepted": true,
+        "kb_checked": false
+      }
+    },
+    {
+      "case": "another site",
+      "expected_nonce": "nonce-on-site-b",
+      "expected_audience": "https://example.com",
+      "ours": {
+        "accepted": false,
+        "reason": "signature: Verify Error: Invalid Nonce"
+      },
+      "chrome_guide_snippet": {
+        "accepted": true,
+        "kb_checked": false
+      }
+    },
+    {
+      "case": "another site, token's own nonce",
+      "expected_nonce": "token's nonce",
+      "expected_audience": "https://example.com",
+      "ours": {
+        "accepted": false,
+        "reason": "signature: Verify Error: Invalid Key Binding audience"
+      },
+      "chrome_guide_snippet": {
+        "accepted": true,
+        "kb_checked": false
+      }
+    }
+  ]
+}

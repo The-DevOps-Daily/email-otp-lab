@@ -1,0 +1,39 @@
+=== @sd-jwt/core 0.24.3
+--- exports named *Instance:
+SDJwtInstance
+--- verify(): the early return and the options it reads
+1153:	async verify(encodedSDJwt, options) {
+1164:		if (!options?.keyBindingNonce) return {
+711:		if (values.options?.expectedKeyBindingAudience !== void 0) {
+--- every line that reads options.kb (none is inside verify(); see the line numbers):
+1148:		if (!options?.kb) return presentSdJwtWithoutKb;
+1150:		sdjwt.kbJwt = await this.createKBJwt(options.kb, sdHashStr);
+1437:		if (!options?.kb) return presentedGeneralJSON;
+1440:		presentedGeneralJSON.kb_jwt = (await this.createKBJwt(options.kb, sdHashStr)).encodeJwt();
+--- snippet test against 0.24.3
+✔ wrong nonce (token minted for another session) (5.184503ms)
+✔ wrong audience (token minted for another site) (4.178186ms)
+✔ KB-JWT signed by a key other than cnf (5.582793ms)
+✔ Chrome guide snippet as published: accepts a token bound to another site and session (7.280991ms)
+ℹ pass 23
+ℹ fail 0
+=== @sd-jwt/core 0.25.1
+--- exports named *Instance:
+SdJwtInstance
+--- verify(): the early return and the options it reads
+1156:	async verify(encodedSdJwt, options) {
+1167:		if (!options?.keyBindingNonce) return {
+711:		if (values.options?.expectedKeyBindingAudience !== void 0) {
+--- every line that reads options.kb (none is inside verify(); see the line numbers):
+1151:		if (!options?.kb) return presentSdJwtWithoutKb;
+1153:		sdjwt.kbJwt = await this.createKbJwt(options.kb, sdHashStr);
+1440:		if (!options?.kb) return presentedGeneralJson;
+1443:		presentedGeneralJson.kb_jwt = (await this.createKbJwt(options.kb, sdHashStr)).encodeJwt();
+--- snippet test against 0.25.1
+(this version exports SdJwtInstance, so the guide's 'import { SDJwtInstance }' fails; the test aliases it)
+✔ wrong nonce (token minted for another session) (4.538431ms)
+✔ wrong audience (token minted for another site) (3.535773ms)
+✔ KB-JWT signed by a key other than cnf (5.152634ms)
+✔ Chrome guide snippet as published: accepts a token bound to another site and session (3.508591ms)
+ℹ pass 23
+ℹ fail 0

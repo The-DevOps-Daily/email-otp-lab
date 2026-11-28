@@ -1,0 +1,129 @@
+{
+  "run_id": "188227fb-805f-4fa3-b87a-04c4478a17b1",
+  "code_sha": "c6f0900c83a1a991",
+  "git_commit": "e033d94",
+  "to": "otp-lab@inbound.devops-daily.com",
+  "origin": "https://otp-lab.devops-daily.com",
+  "sends": [
+    {
+      "variant": "v1-draft-form@smtpfast",
+      "provider": "smtpfast",
+      "layout": "plain",
+      "sent_at": "2026-11-28T21:42:43.608Z",
+      "http_status": 200,
+      "provider_id": "cmx0xs2g1002bcvute94fhzug",
+      "headers_sent": {
+        "OTP-Token": "\"368730\"; origin=\"https://otp-lab.devops-daily.com\"",
+        "X-OTP-Lab-Run": "188227fb-805f-4fa3-b87a-04c4478a17b1 v1-draft-form@smtpfast"
+      }
+    },
+    {
+      "variant": "v2-long-line@smtpfast",
+      "provider": "smtpfast",
+      "layout": "plain",
+      "sent_at": "2026-11-28T21:42:44.233Z",
+      "http_status": 200,
+      "provider_id": "cmx0xs2p5002dcvut4hde6szb",
+      "headers_sent": {
+        "OTP-Token": "\"977151\"; origin=\"https://a-long-subdomain-to-push-the-line-past-7.otp-lab.devops-daily.com\"",
+        "X-OTP-Lab-Run": "188227fb-805f-4fa3-b87a-04c4478a17b1 v2-long-line@smtpfast"
+      }
+    },
+    {
+      "variant": "v3-token-param@smtpfast",
+      "provider": "smtpfast",
+      "layout": "plain",
+      "sent_at": "2026-11-28T21:42:44.494Z",
+      "http_status": 200,
+      "provider_id": "cmx0xs2um002fcvut1nvml322",
+      "headers_sent": {
+        "OTP-Token": "\"213995\"; origin=\"https://otp-lab.devops-daily.com\"; token=:v+ErffCzcZf4EH1hW1E4kaquAB9FtigT2/VXDuUCi3U=:",
+        "X-OTP-Lab-Run": "188227fb-805f-4fa3-b87a-04c4478a17b1 v3-token-param@smtpfast"
+      }
+    },
+    {
+      "variant": "v4-duplicate@smtpfast",
+      "provider": "smtpfast",
+      "layout": "plain",
+      "sent_at": "2026-11-28T21:42:44.665Z",
+      "http_status": 200,
+      "provider_id": "cmx0xs2za002hcvutyev52me2",
+      "headers_sent": {
+        "OTP-Token": "\"153262\"; origin=\"https://otp-lab.devops-daily.com\"",
+        "X-OTP-Lab-Run": "188227fb-805f-4fa3-b87a-04c4478a17b1 v4-duplicate@smtpfast",
+        "otp-token": "\"000000\"; origin=\"https://attacker.example\""
+      }
+    },
+    {
+      "variant": "v5-control-no-header@smtpfast",
+      "provider": "smtpfast",
+      "layout": "plain",
+      "sent_at": "2026-11-28T21:42:44.836Z",
+      "http_status": 200,
+      "provider_id": "cmx0xs35a002jcvut55ymuabx",
+      "headers_sent": {
+        "X-OTP-Lab-Run": "188227fb-805f-4fa3-b87a-04c4478a17b1 v5-control-no-header@smtpfast"
+      }
+    },
+    {
+      "variant": "v1-draft-form@resend",
+      "provider": "resend",
+      "layout": "plain",
+      "sent_at": "2026-11-28T21:42:45.052Z",
+      "http_status": 200,
+      "provider_id": "01a2241c-51ce-7b0c-bdc6-2d71ce6fadb4",
+      "headers_sent": {
+        "OTP-Token": "\"096847\"; origin=\"https://otp-lab.devops-daily.com\"",
+        "X-OTP-Lab-Run": "188227fb-805f-4fa3-b87a-04c4478a17b1 v1-draft-form@resend"
+      }
+    },
+    {
+      "variant": "v2-long-line@resend",
+      "provider": "resend",
+      "layout": "plain",
+      "sent_at": "2026-11-28T21:42:45.535Z",
+      "http_status": 200,
+      "provider_id": "01a2241c-536a-7226-811a-f86de5d00976",
+      "headers_sent": {
+        "OTP-Token": "\"075576\"; origin=\"https://a-long-subdomain-to-push-the-line-past-7.otp-lab.devops-daily.com\"",
+        "X-OTP-Lab-Run": "188227fb-805f-4fa3-b87a-04c4478a17b1 v2-long-line@resend"
+      }
+    },
+    {
+      "variant": "v3-token-param@resend",
+      "provider": "resend",
+      "layout": "plain",
+      "sent_at": "2026-11-28T21:42:45.947Z",
+      "http_status": 200,
+      "provider_id": "01a2241c-54d9-787a-aed7-ca3d7d6c2651",
+      "headers_sent": {
+        "OTP-Token": "\"251616\"; origin=\"https://otp-lab.devops-daily.com\"; token=:4ItsFcopIihy8p2N0u+rh+plvuu15i1etlZDt/bNcQM=:",
+        "X-OTP-Lab-Run": "188227fb-805f-4fa3-b87a-04c4478a17b1 v3-token-param@resend"
+      }
+    },
+    {
+      "variant": "v4-duplicate@resend",
+      "provider": "resend",
+      "layout": "plain",
+      "sent_at": "2026-11-28T21:42:46.314Z",
+      "http_status": 200,
+      "provider_id": "01a2241c-556d-7ddb-a82d-764a2ca3393e",
+      "headers_sent": {
+        "OTP-Token": "\"220251\"; origin=\"https://otp-lab.devops-daily.com\"",
+        "X-OTP-Lab-Run": "188227fb-805f-4fa3-b87a-04c4478a17b1 v4-duplicate@resend",
+        "otp-token": "\"000000\"; origin=\"https://attacker.example\""
+      }
+    },
+    {
+      "variant": "v5-control-no-header@resend",
+      "provider": "resend",
+      "layout": "plain",
+      "sent_at": "2026-11-28T21:42:46.461Z",
+      "http_status": 200,
+      "provider_id": "01a2241c-5603-7469-9374-3d781089ef59",
+      "headers_sent": {
+        "X-OTP-Lab-Run": "188227fb-805f-4fa3-b87a-04c4478a17b1 v5-control-no-header@resend"
+      }
+    }
+  ]
+}

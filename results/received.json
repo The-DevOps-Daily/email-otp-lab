@@ -1,0 +1,73 @@
+{
+  "run_id": "188227fb-805f-4fa3-b87a-04c4478a17b1",
+  "code_sha": "c6f0900c83a1a991",
+  "git_commit": "e033d94",
+  "received": [
+    {
+      "variant": "v5-control-no-header@resend",
+      "received_id": "cmx0xs5ga004dgqutoszmprbp",
+      "received_at": "2026-11-28T21:42:47.539Z",
+      "delay_s": 1.1,
+      "raw_bytes": 5111
+    },
+    {
+      "variant": "v3-token-param@resend",
+      "received_id": "cmx0xs56b004cgqutk8pthn55",
+      "received_at": "2026-11-28T21:42:47.238Z",
+      "delay_s": 1.3,
+      "raw_bytes": 5217
+    },
+    {
+      "variant": "v2-long-line@resend",
+      "received_id": "cmx0xs4yx004bgqutnk97djgo",
+      "received_at": "2026-11-28T21:42:46.888Z",
+      "delay_s": 1.4,
+      "raw_bytes": 5301
+    },
+    {
+      "variant": "v1-draft-form@resend",
+      "received_id": "cmx0xs4vu004agqutq4z1hsaf",
+      "received_at": "2026-11-28T21:42:46.746Z",
+      "delay_s": 1.7,
+      "raw_bytes": 5159
+    },
+    {
+      "variant": "v5-control-no-header@smtpfast",
+      "received_id": "cmx0xs3tm0049gquttluk6m0q",
+      "received_at": "2026-11-28T21:42:45.369Z",
+      "delay_s": 0.5,
+      "raw_bytes": 5112
+    },
+    {
+      "variant": "v4-duplicate@smtpfast",
+      "received_id": "cmx0xs3st0048gqutxfxpve83",
+      "received_at": "2026-11-28T21:42:45.233Z",
+      "delay_s": 0.6,
+      "raw_bytes": 5216
+    },
+    {
+      "variant": "v3-token-param@smtpfast",
+      "received_id": "cmx0xs3qp0047gqutk8z4dom2",
+      "received_at": "2026-11-28T21:42:45.063Z",
+      "delay_s": 0.6,
+      "raw_bytes": 5218
+    },
+    {
+      "variant": "v2-long-line@smtpfast",
+      "received_id": "cmx0xs3h10040gqutvid11yim",
+      "received_at": "2026-11-28T21:42:44.859Z",
+      "delay_s": 0.6,
+      "raw_bytes": 5283
+    },
+    {
+      "variant": "v1-draft-form@smtpfast",
+      "received_id": "cmx0xs3ef003wgqutbbt541rv",
+      "received_at": "2026-11-28T21:42:44.675Z",
+      "delay_s": 1.1,
+      "raw_bytes": 5162
+    }
+  ],
+  "missing": [
+    "v4-duplicate@resend"
+  ]
+}

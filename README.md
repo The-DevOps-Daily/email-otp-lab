@@ -2,7 +2,7 @@
 
 ```bash
 npm ci
-npm test                      # 53 offline tests, no keys needed
+npm test                      # 67 offline tests, no keys needed
 node server.js                # demo sign-up flow on http://localhost:8787 (codes print to the console)
 ```
 
@@ -29,41 +29,51 @@ Each stage reads the previous stage's file in `results/` and stamps its output w
 
 | Script | What it does | Output |
 | --- | --- | --- |
-| `01-send-header-variants.js` | Sends one email per header variant to an inbox you own (refuses any other domain) | `results/sends.json` |
+| `01-send-header-variants.js` | Sends each header variant through each configured provider (same message, same layout, `OTP_LAB_LAYOUT` picks one of the five in `src/message.js`) to an inbox you own; refuses any other domain | `results/sends.json` |
 | `02-fetch-received.js` | Waits for them in an SMTPfast inbound inbox and saves the raw MIME | `results/raw/*.eml` (gitignored), `results/received.json` |
 | `03-check-headers.js` | Compares sent and received `OTP-Token`, runs the draft's parsing algorithm, lists DKIM `h=` coverage | `results/header-report.json` |
 | `04-tamper-otp-token.js` | The break script: forges the `OTP-Token` header and re-checks DKIM, with a Subject edit as the control | `results/tamper-report.json` |
 | `05-evp-browser.js` | Drives Chrome through the Email Verification API against the public mock issuer from Chrome's docs | `results/evp-*.json`, screenshots |
 | `06-webotp-probe.js` | Asks WebOTP for an `email` transport | `results/webotp-*.json` |
-| `07-replay-real-token.js` | Replays a token Chrome minted in stage 5 to another session and another site, through `src/evt.js` and through the snippet from Chrome's verifier guide | `results/replay-report.json` |
+| `07-replay-real-token.js` | A replay harness: presents a token Chrome minted in stage 5 with another session's nonce and another site's audience, to `src/evt.js` and to the snippet from Chrome's verifier guide | `results/replay-report.json` |
+| `08-sd-jwt-versions.sh` | For `@sd-jwt/core` 0.24.3 and 0.25.1: prints the `verify()` source lines that matter and runs the snippet test | `results/sd-jwt-versions.txt` |
 
 Stages 1 to 4 need `.env` (see `.env.example`). Stages 5 to 7 need Playwright and a display:
 
 ```bash
 npm i --no-save playwright@1.65.1 && npx playwright install chromium
 EVP_CAPTURE=1 node server.js &
-# Chrome's first-use prompt is browser UI, so it is clicked with XTEST (python-xlib)
-HEADLESS=0 CHROME_CHANNEL=chromium EVP_MODE=flag-local EVP_CLICK=801,413 \
+# Chrome's first-use prompt is browser UI, outside the page. The script clicks it
+# with a synthetic XTEST click at fixed screen coordinates (python-xlib).
+HEADLESS=0 CHROME_CHANNEL=chromium EVP_MODE=flag-local RUN_LABEL=prompt-accepted EVP_CLICK=801,413 \
   xvfb-run -a -s "-screen 0 1280x900x24" node scripts/05-evp-browser.js
 node scripts/07-replay-real-token.js
 ```
 
-## Results (28 November 2026)
+## Security notes for anyone copying this
 
-Lab results: one send per variant, Amazon SES on both the sending and the receiving side.
+- `src/evt.js` does not trust the token's `iss` until the `_email-verification` TXT record of the email's domain names it. That record belongs to whoever owns the domain, so `src/safe-fetch.js` only contacts https hostnames on the default port (no IP literals, no credentials), checks every resolved address at connect time (IPv4 blocklist; IPv6 only from global unicast, minus the ranges that embed an IPv4 address), follows no redirects, and caps the total time, the idle time and the size. `jwks_uri` must be on the issuer's origin, except for Gmail's documented key host. Keys are cached for 10 minutes. `EVP_ALLOWED_ISSUERS` restricts issuers to a list. An `AbortSignal` stops DNS and HTTP work when the caller gives up.
+- `verifyEvt()` requires a nonce, an audience that is a bare origin, `typ: evt+jwt`, and passes `keyBindingNonce` and `expectedKeyBindingAudience` to `@sd-jwt/core`, then fails closed if no key binding was verified.
+- `server.js` creates sessions only when it renders the form, refuses cross-site posts by `Origin`, validates the email, applies a per-IP request budget and a cap of 8 concurrent verifications (released only when the verification itself ends) before any token work, and bounds every in-memory store. It is meant to run directly, not behind a proxy, because its per-IP limits use the socket address.
+- The demo log rotates through five files and rate-limits the events an unverified client can trigger. In production, send these events to an append-only log sink instead of local files.
+
+## Results (28 and 29 November 2026)
+
+Lab results, labelled by the commit that produced them (`git_commit` in each file). Mail: commit `e033d94`, one message per variant and provider, Amazon SES on the sending and the receiving side. Browser, replay and WebOTP: commit `3de32b6`, Chrome for Testing 159.0.8154.6 from Playwright 1.65.1.
 
 | Check | Result |
 | --- | --- |
-| `OTP-Token` value after SMTPfast and after Resend | Byte-identical in 5 of 5 sends that carried it; Resend sent the name as `Otp-Token` |
-| Long line, `token=` parameter | Arrived unchanged, not folded |
-| Two `OTP-Token` fields (`OTP-Token` and `otp-token` keys) | Both delivered; the draft's parser rejects the message |
+| `OTP-Token` value, SMTPfast and Resend, 4 variants each that carry it | Identical after unfolding and trimming in all 7 messages that arrived with it; none was folded in transit. Resend delivered the name as `Otp-Token` |
+| Two fields (`OTP-Token` and `otp-token` keys) | SMTPfast delivered both, and the draft's parser rejects that message. Resend accepted the send (HTTP 200) but the message had not arrived 10 minutes later |
+| Control message without the header | No `OTP-Token` added on either path |
 | DKIM `h=` lists (customer domain and amazonses.com, both providers) | None includes `OTP-Token` |
-| Forged `OTP-Token` after delivery | DKIM still passes for all 5; a Subject edit fails DKIM for all 6 |
-| Email Verification API, Chrome for Testing 159, mock issuer | Prompt shown on first use; token only after the prompt was accepted; token verified by `src/evt.js` |
-| Real token replayed to another session or another site | Rejected by `src/evt.js`; accepted by the guide's snippet (key binding never checked) |
+| Forged `OTP-Token` after delivery | DKIM still passes on all 7; a Subject edit fails DKIM on all 9 |
+| Email Verification API, our verifier with the feature flag | Headless and prompt ignored: empty token, fallback to a code. Prompt accepted (synthetic click): 781-character token, verified by `src/evt.js` |
+| Docs' verifier demo, origin trial meta tag, no flag | Prompt ignored: "No verification token was sent". Prompt accepted: "Email successfully verified" |
+| Real token replayed with another nonce or audience | Rejected by `src/evt.js`; accepted by the guide's snippet, which never verifies the key binding |
 | WebOTP with `transport: ["email"]` | `TypeError`: not a valid enum value |
 
-Not tested: Gmail's "Copy code" button and any non-SES mailbox (Gmail, Outlook, Apple Mail). The send script supports other inboxes; we did not have test mailboxes there.
+Not tested: Gmail's "Copy code" button, and receiving services other than Amazon SES (Gmail, Outlook.com) or mail clients (Apple Mail, Outlook). The send script supports other inboxes; we did not have test mailboxes there.
 
 ## License
 

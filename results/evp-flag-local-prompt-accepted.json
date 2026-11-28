@@ -1,0 +1,140 @@
+{
+  "mode": "flag-local",
+  "label": "prompt-accepted",
+  "synthetic_click": "801,413",
+  "channel": "chromium",
+  "headless": false,
+  "args": [
+    "--enable-features=EmailVerificationProtocol"
+  ],
+  "target": "http://localhost:8787/",
+  "code_sha": "49136d0a23427e97",
+  "git_commit": "3de32b6",
+  "steps": [
+    {
+      "at": "2026-11-28T22:02:48.945Z",
+      "name": "console",
+      "type": "log",
+      "text": "navigator.login.setStatus(logged-in)"
+    },
+    {
+      "at": "2026-11-28T22:02:48.995Z",
+      "name": "issuer_session",
+      "logged_in_text": 1,
+      "navigator_login": true
+    },
+    {
+      "at": "2026-11-28T22:02:49.119Z",
+      "name": "verifier_page",
+      "identity_credential": "function",
+      "otp_credential": true,
+      "hidden_token_inputs": 1,
+      "origin_trial_meta_tags": 0
+    },
+    {
+      "at": "2026-11-28T22:02:49.127Z",
+      "name": "console",
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "at": "2026-11-28T22:02:53.459Z",
+      "name": "screen_after_typing",
+      "screen": "results/evp-flag-local-prompt-accepted-screen.png"
+    },
+    {
+      "at": "2026-11-28T22:02:53.783Z",
+      "name": "synthetic_x11_click",
+      "out": "clicked 801,413"
+    },
+    {
+      "at": "2026-11-28T22:02:57.791Z",
+      "name": "before_submit",
+      "issuer_requests_so_far": 8,
+      "hidden_field_length_before_submit": 0
+    },
+    {
+      "at": "2026-11-28T22:02:59.521Z",
+      "name": "result",
+      "text": "Verified demo@rowan.fyi is verified (by https://rowan.fyi, no email sent)."
+    }
+  ],
+  "browser_version": "159.0.8154.6",
+  "issuer_requests": [
+    {
+      "method": "GET",
+      "url": "https://rowan.fyi/made/email-provider/"
+    },
+    {
+      "method": "POST",
+      "url": "https://rowan.fyi/made/email-provider/"
+    },
+    {
+      "method": "GET",
+      "url": "https://dns.google/resolve?type=txt&do=1&name=_email-verification.rowan.fyi"
+    },
+    {
+      "method": "GET",
+      "url": "https://rowan.fyi/.well-known/email-verification"
+    },
+    {
+      "method": "GET",
+      "url": "https://rowan.fyi/.well-known/web-identity"
+    },
+    {
+      "method": "GET",
+      "url": "https://rowan.fyi/made/email-provider/accounts"
+    },
+    {
+      "method": "POST",
+      "url": "https://rowan.fyi/made/email-provider/issuance"
+    },
+    {
+      "method": "GET",
+      "url": "https://rowan.fyi/made/email-provider/jwks"
+    }
+  ],
+  "issuer_responses": [
+    {
+      "url": "https://rowan.fyi/made/email-provider/",
+      "status": 200,
+      "body": null
+    },
+    {
+      "url": "https://rowan.fyi/made/email-provider/",
+      "status": 200,
+      "body": null
+    },
+    {
+      "url": "https://dns.google/resolve?type=txt&do=1&name=_email-verification.rowan.fyi",
+      "status": 200,
+      "body": null
+    },
+    {
+      "url": "https://rowan.fyi/.well-known/email-verification",
+      "status": 200,
+      "body": "{\"issuer\":\"https://rowan.fyi\",\"issuance_endpoint\":\"https://rowan.fyi/made/email-provider/issuance\",\"jwks_uri\":\"https://rowan.fyi/made/email-provider/jwks\",\"signing_alg_values_supported\":[\"Ed25519\",\"EdDSA\"],\"private_email_supported\":false}"
+    },
+    {
+      "url": "https://rowan.fyi/.well-known/web-identity",
+      "status": 200,
+      "body": "{\"provider_urls\":[\"https://rowan.fyi/made/email-provider/config.json\"],\"accounts_endpoint\":\"https://rowan.fyi/made/email-provider/accounts\",\"login_url\":\"https://rowan.fyi/made/email-provider/\"}"
+    },
+    {
+      "url": "https://rowan.fyi/made/email-provider/accounts",
+      "status": 200,
+      "body": "{\"accounts\":[{\"id\":\"demo-evt-user\",\"name\":\"Demosthenes User\",\"email\":\"demo@rowan.fyi\",\"given_name\":\"Demo\"}]}"
+    },
+    {
+      "url": "https://rowan.fyi/made/email-provider/issuance",
+      "status": 200,
+      "body": "{\"issuance_token\":\"eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiZGVtby1rZXktMjAyNiIsInR5cCI6ImV2dCtqd3QifQ.eyJpc3MiOiJodHRwczovL3Jvd2FuLmZ5aSIsImlhdCI6MTc5NTkwMzM3MywiZXhwIjoxNzk1OTAzNjczLCJjbmYiOnsiandrIjp7Imt0eSI6Ik9LUCIsImFsZyI6IkVkMjU1MTkiLCJjcnYiOiJFZDI1NTE5IiwieCI6IjlqZjAwcERjLWhvTjJsZzNXSXRjYU1RQVhJNVhnZUhqQW9VaWhrWkh6eGcifX0sImVtYWlsIjoiZGVtb0Byb3dhbi5meWkiLCJlbWFpbF92ZXJpZmllZCI6dHJ1ZX0.u2erHbumK00VQ-"
+    },
+    {
+      "url": "https://rowan.fyi/made/email-provider/jwks",
+      "status": 200,
+      "body": null
+    }
+  ],
+  "fedcm_dialogs": []
+}

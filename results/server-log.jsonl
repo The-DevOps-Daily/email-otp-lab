@@ -1,0 +1,5 @@
+{"at":"2026-11-28T22:01:32.521Z","event":"evt_absent","email":"demo@rowan.fyi"}
+{"at":"2026-11-28T22:01:32.524Z","event":"code_issued_dev_console","email":"demo@rowan.fyi"}
+{"at":"2026-11-28T22:02:45.445Z","event":"evt_absent","email":"demo@rowan.fyi"}
+{"at":"2026-11-28T22:02:45.447Z","event":"code_issued_dev_console","email":"demo@rowan.fyi"}
+{"at":"2026-11-28T22:02:57.956Z","event":"evt_verified","email":"demo@rowan.fyi","iss":"https://rowan.fyi","token_length":781}

@@ -1,0 +1,22 @@
+{
+  "code_sha": "49136d0a23427e97",
+  "git_commit": "3de32b6",
+  "channel": "chromium",
+  "browser_version": "159.0.8154.6",
+  "origin": "http://localhost:34899",
+  "otp_credential_in_window": true,
+  "sms": {
+    "outcome": "rejected",
+    "name": "AbortError",
+    "message": "signal is aborted without reason",
+    "ms": 3002,
+    "aborted_by_our_timer": true
+  },
+  "email": {
+    "outcome": "rejected",
+    "name": "TypeError",
+    "message": "Failed to execute 'get' on 'CredentialsContainer': Failed to read the 'otp' property from 'CredentialRequestOptions': Failed to read the 'transport' property from 'OTPCredentialRequestOptions': The provided value 'email' is not a valid enum value of type OTPCredentialTransportType.",
+    "ms": 0,
+    "aborted_by_our_timer": false
+  }
+}
