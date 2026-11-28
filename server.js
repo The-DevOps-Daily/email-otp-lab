@@ -2,8 +2,9 @@
 // an emailed code. Run: node --env-file=.env server.js
 // Without SMTPFAST_API_KEY the code is printed to the console instead of sent.
 //
-// Run it directly, not behind a reverse proxy: the per-IP limits use the
-// socket address, and behind a proxy every client would share one limit.
+// A single-process demo: sessions, limits and codes live in memory. Run it
+// directly, not behind a reverse proxy: the per-client limits use the socket
+// address, and behind a proxy every client would share one limit.
 // If you add a proxy, read the client IP only from a header that your own
 // proxy sets, and only on connections that come from that proxy.
 import { createServer } from "node:http";
@@ -11,6 +12,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { CodeStore } from "./src/codes.js";
 import { verifyEvt } from "./src/evt.js";
+import { ipv6Groups } from "./src/safe-fetch.js";
+import { isIP } from "node:net";
 import { buildVerificationEmail } from "./src/message.js";
 import { sendSmtpfast } from "./src/providers.js";
 
@@ -24,6 +27,7 @@ const LOG = process.env.EVP_LOG ?? "results/server-log.jsonl";
 const LOG_MAX_BYTES = Number(process.env.EVP_LOG_MAX_BYTES ?? 5 * 1024 * 1024);
 const SESSION_TTL_MS = 30 * 60_000;
 const SESSION_MAX = Number(process.env.EVP_SESSION_MAX ?? 10_000);
+const SESSIONS_PER_CLIENT = Number(process.env.EVP_SESSIONS_PER_CLIENT ?? 20);
 const POSTS_PER_IP_PER_10_MIN = Number(process.env.EVP_POSTS_PER_IP_PER_10_MIN ?? 30);
 const FORMS_PER_IP_PER_10_MIN = Number(process.env.EVP_FORMS_PER_IP_PER_10_MIN ?? 60);
 const MAX_EVT_IN_FLIGHT = 8;
@@ -88,6 +92,22 @@ input,button{font:inherit;padding:.5rem;margin:.25rem 0;width:100%;box-sizing:bo
 </head><body>${body}</body></html>`;
 }
 
+// One "client" for every limit below: an IPv4 address, or an IPv6 /64,
+// because one host usually controls a whole /64.
+function clientKey(req) {
+  const ip = req.socket.remoteAddress ?? "unknown";
+  if (isIP(ip) === 6) {
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+    if (mapped) return mapped[1];
+    try {
+      return `${ipv6Groups(ip).slice(0, 4).map((g) => g.toString(16)).join(":")}::/64`;
+    } catch {
+      return ip;
+    }
+  }
+  return ip;
+}
+
 function findSession(req) {
   const sid = /(?:^|;\s*)sid=([\w-]+)/.exec(req.headers.cookie ?? "")?.[1];
   const s = sid && sessions.get(sid);
@@ -96,17 +116,37 @@ function findSession(req) {
 }
 
 // Sessions are created only when the sign-up form is rendered, rate limited
-// per IP, and bounded: expired entries are dropped, but a live session is
-// never evicted to make room, so one client cannot log everyone else out.
-function newSession(res) {
+// per client, and bounded twice: a client holds at most SESSIONS_PER_CLIENT
+// (its own oldest goes first), and at the global cap the oldest session of
+// the client holding the most is evicted. A flood only displaces the flooder.
+const sessionsByClient = new Map(); // client -> [session ids], oldest first
+function dropSession(id) {
+  const s = sessions.get(id);
+  if (!s) return;
+  sessions.delete(id);
+  const list = sessionsByClient.get(s.client);
+  if (list) {
+    list.splice(list.indexOf(id), 1);
+    if (!list.length) sessionsByClient.delete(s.client);
+  }
+}
+function newSession(res, client) {
   const now = Date.now();
   for (const [id, s] of sessions) {
     if (now - s.createdAt <= SESSION_TTL_MS) break; // oldest first: the rest are newer
-    sessions.delete(id);
+    dropSession(id);
   }
-  if (sessions.size >= SESSION_MAX) return null;
-  const s = { id: randomUUID(), createdAt: now };
+  const own = sessionsByClient.get(client) ?? [];
+  if (own.length >= SESSIONS_PER_CLIENT) dropSession(own[0]);
+  if (sessions.size >= SESSION_MAX) {
+    let heaviest = null;
+    for (const [c, list] of sessionsByClient) if (!heaviest || list.length > heaviest.length) heaviest = list;
+    dropSession(heaviest[0]);
+  }
+  const s = { id: randomUUID(), createdAt: now, client };
   sessions.set(s.id, s);
+  if (!sessionsByClient.has(client)) sessionsByClient.set(client, []);
+  sessionsByClient.get(client).push(s.id);
   res.setHeader("set-cookie", `sid=${s.id}; HttpOnly; SameSite=Lax; Path=/${APP_ORIGIN.startsWith("https:") ? "; Secure" : ""}`);
   return s;
 }
@@ -214,9 +254,8 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && req.url === "/") {
       let s = findSession(req);
       if (!s) {
-        if (!allow(formsByIp, req.socket.remoteAddress, FORMS_PER_IP_PER_10_MIN)) return fail(res, 429, "Too many requests. Try again in a few minutes.");
-        s = newSession(res);
-        if (!s) return fail(res, 503, "Too many sign-ups in progress. Try again in a few minutes.");
+        if (!allow(formsByIp, clientKey(req), FORMS_PER_IP_PER_10_MIN)) return fail(res, 429, "Too many requests. Try again in a few minutes.");
+        s = newSession(res, clientKey(req));
       }
       return res.end(startForm(s));
     }
@@ -227,7 +266,7 @@ const server = createServer(async (req, res) => {
       if (req.headers.origin !== APP_ORIGIN) return fail(res, 403, "Cross-site form posts are not accepted.");
       const s = findSession(req);
       if (!s) return fail(res, 403, "Your session expired. Reload the sign-up page.");
-      if (!allowPost(req.socket.remoteAddress)) return fail(res, 429, "Too many requests. Try again in a few minutes.");
+      if (!allowPost(clientKey(req))) return fail(res, 429, "Too many requests. Try again in a few minutes.");
       const form = await readForm(req);
 
       if (req.url === "/start") {
@@ -249,14 +288,14 @@ const server = createServer(async (req, res) => {
           } catch (err) {
             log(
               { event: "evt_rejected", step: err.step, reason: String(err.message).slice(0, 200), token_length: form.token.length },
-              { ip: req.socket.remoteAddress },
+              { ip: clientKey(req) },
             );
           }
         } else {
           log({ event: "evt_absent", email });
         }
         // Fall back to a code. The origin is ours, never taken from the request.
-        const issued = store.issue({ email, origin: APP_ORIGIN, ip: req.socket.remoteAddress });
+        const issued = store.issue({ email, origin: APP_ORIGIN, ip: clientKey(req) });
         if (!issued.ok) {
           res.setHeader("retry-after", Math.ceil(issued.retryAfterMs / 1000));
           return fail(res, 429, `Too many codes requested (${issued.reason}). Try again later.`);
@@ -279,7 +318,7 @@ const server = createServer(async (req, res) => {
       if (!s.email) return fail(res, 400, "Start from the sign-up page.");
       const r = store.verify({ email: s.email, origin: req.headers.origin, code: form.code });
       if (r.ok) log({ event: "code_checked", email: s.email, ok: true });
-      else log({ event: "code_checked", email: s.email, ok: false, reason: r.reason }, { ip: req.socket.remoteAddress });
+      else log({ event: "code_checked", email: s.email, ok: false, reason: r.reason }, { ip: clientKey(req) });
       if (r.ok) return complete(res, s, s.email, "by emailed code");
       res.statusCode = 400;
       return res.end(codeForm(s.email, `That did not work (${r.reason}).`));
