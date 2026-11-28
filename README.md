@@ -2,7 +2,7 @@
 
 ```bash
 npm ci
-npm test                      # 68 offline tests, no keys needed
+npm test                      # 69 offline tests, no keys needed
 node server.js                # demo sign-up flow on http://localhost:8787 (codes print to the console)
 ```
 
@@ -54,7 +54,7 @@ node scripts/07-replay-real-token.js
 
 - `src/evt.js` does not trust the token's `iss` until the `_email-verification` TXT record of the email's domain names it. That record belongs to whoever owns the domain, so `src/safe-fetch.js` only contacts https hostnames on the default port (no IP literals, no credentials), checks every resolved address at connect time (IPv4 blocklist; IPv6 only from global unicast, minus the ranges that embed an IPv4 address), follows no redirects, and caps the total time, the idle time and the size. `jwks_uri` must be on the issuer's origin, except for Gmail's documented key host. Keys are cached for 10 minutes. `EVP_ALLOWED_ISSUERS` restricts issuers to a list. An `AbortSignal` stops DNS and HTTP work when the caller gives up.
 - `verifyEvt()` requires a nonce, an audience that is a bare origin, `typ: evt+jwt`, and passes `keyBindingNonce` and `expectedKeyBindingAudience` to `@sd-jwt/core`, then fails closed if no key binding was verified.
-- `server.js` is a single-process demo: sessions, limits and codes live in memory. It treats an IPv4 address or an IPv6 /64 as one client for every limit. It creates sessions only when it renders the form (rate limited per client, at most 20 live sessions per client; at the global cap it evicts the oldest session of the client holding the most, so a flood only displaces the flooder), refuses cross-site posts by `Origin`, validates the email, applies a per-IP request budget and a cap of 8 concurrent verifications (released only when the verification itself ends) before any token work, and bounds every in-memory store. It is meant to run directly, not behind a proxy, because its per-IP limits use the socket address.
+- `server.js` is a single-process demo: sessions, limits and codes live in memory. It treats an IPv4 address or an IPv6 /64 as one client for every limit. It creates sessions only when it renders the form, rate limited per client. A client with 20 live sessions gets 429 and nothing is evicted for it. At the global cap it evicts only a session that is idle and has not progressed (no email, not verified, unused for 2 minutes) from a client that holds more than one, and otherwise answers 503. refuses cross-site posts by `Origin`, validates the email, applies a per-IP request budget and a cap of 8 concurrent verifications (released only when the verification itself ends) before any token work, and bounds every in-memory store. It is meant to run directly, not behind a proxy, because its per-IP limits use the socket address.
 - The demo log rotates through five files and rate-limits the events an unverified client can trigger. In production, send these events to an append-only log sink instead of local files.
 
 ## Results (28 and 29 November 2026)

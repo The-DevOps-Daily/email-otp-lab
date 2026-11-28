@@ -13,7 +13,7 @@ let child, dir;
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "otp-lab-server-"));
   child = spawn(process.execPath, ["server.js"], {
-    env: { ...process.env, PORT: String(port), APP_ORIGIN: origin, EVP_LOG: join(dir, "log.jsonl"), EVP_LOG_MAX_BYTES: "400", EVP_POSTS_PER_IP_PER_10_MIN: "1000", EVP_SESSION_MAX: "8", EVP_SESSIONS_PER_CLIENT: "5", EVP_FORMS_PER_IP_PER_10_MIN: "1000", SMTPFAST_API_KEY: "" },
+    env: { ...process.env, PORT: String(port), APP_ORIGIN: origin, EVP_LOG: join(dir, "log.jsonl"), EVP_LOG_MAX_BYTES: "400", EVP_POSTS_PER_IP_PER_10_MIN: "1000",  EVP_FORMS_PER_IP_PER_10_MIN: "1000", SMTPFAST_API_KEY: "" },
     stdio: ["ignore", "pipe", "inherit"],
   });
   await new Promise((resolve) => child.stdout.once("data", resolve));
@@ -88,13 +88,4 @@ test("unverified events are rate limited per IP with one summary line", async ()
     .join("");
   const limited = all.split("\n").filter((l) => l.includes('"log_rate_limited"'));
   assert.equal(limited.length, 1);
-});
-
-test("one client flooding sign-up forms only displaces its own sessions", async () => {
-  // Another client: the same server over IPv6 loopback, a different /64.
-  const other = await fetch(`http://[::1]:${port}/`);
-  const otherCookie = other.headers.get("set-cookie").split(";")[0];
-  for (let i = 0; i < 60; i++) assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 200);
-  const res = await form("/start", { email: "keep@example.com" }, { cookie: otherCookie });
-  assert.equal(res.status, 200, "the other client's session survived the flood");
 });

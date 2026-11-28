@@ -112,13 +112,17 @@ function findSession(req) {
   const sid = /(?:^|;\s*)sid=([\w-]+)/.exec(req.headers.cookie ?? "")?.[1];
   const s = sid && sessions.get(sid);
   if (!s || Date.now() - s.createdAt > SESSION_TTL_MS) return null;
+  s.lastUsed = Date.now();
   return s;
 }
 
 // Sessions are created only when the sign-up form is rendered, rate limited
-// per client, and bounded twice: a client holds at most SESSIONS_PER_CLIENT
-// (its own oldest goes first), and at the global cap the oldest session of
-// the client holding the most is evicted. A flood only displaces the flooder.
+// per client, and bounded twice. A client at its quota gets 429; nothing of
+// anyone else's is evicted for it. At the global cap, only a session that is
+// idle and has not progressed (no email entered, not verified, unused for
+// SESSION_IDLE_MS) from a client holding more than one may be evicted;
+// otherwise the new session is refused with 503.
+const SESSION_IDLE_MS = Number(process.env.EVP_SESSION_IDLE_MS ?? 2 * 60_000);
 const sessionsByClient = new Map(); // client -> [session ids], oldest first
 function dropSession(id) {
   const s = sessions.get(id);
@@ -136,14 +140,20 @@ function newSession(res, client) {
     if (now - s.createdAt <= SESSION_TTL_MS) break; // oldest first: the rest are newer
     dropSession(id);
   }
-  const own = sessionsByClient.get(client) ?? [];
-  if (own.length >= SESSIONS_PER_CLIENT) dropSession(own[0]);
+  if ((sessionsByClient.get(client)?.length ?? 0) >= SESSIONS_PER_CLIENT) return { status: 429 };
   if (sessions.size >= SESSION_MAX) {
-    let heaviest = null;
-    for (const [c, list] of sessionsByClient) if (!heaviest || list.length > heaviest.length) heaviest = list;
-    dropSession(heaviest[0]);
+    let victim = null;
+    for (const s of sessions.values()) {
+      const idle = !s.email && !s.verified && now - s.lastUsed > SESSION_IDLE_MS;
+      if (idle && sessionsByClient.get(s.client).length > 1) {
+        victim = s;
+        break;
+      }
+    }
+    if (!victim) return { status: 503 };
+    dropSession(victim.id);
   }
-  const s = { id: randomUUID(), createdAt: now, client };
+  const s = { id: randomUUID(), createdAt: now, lastUsed: now, client };
   sessions.set(s.id, s);
   if (!sessionsByClient.has(client)) sessionsByClient.set(client, []);
   sessionsByClient.get(client).push(s.id);
@@ -256,6 +266,8 @@ const server = createServer(async (req, res) => {
       if (!s) {
         if (!allow(formsByIp, clientKey(req), FORMS_PER_IP_PER_10_MIN)) return fail(res, 429, "Too many requests. Try again in a few minutes.");
         s = newSession(res, clientKey(req));
+        if (s.status === 429) return fail(res, 429, "Too many sign-ups started from your network. Finish one or try again later.");
+        if (s.status === 503) return fail(res, 503, "Too many sign-ups in progress. Try again in a few minutes.");
       }
       return res.end(startForm(s));
     }
