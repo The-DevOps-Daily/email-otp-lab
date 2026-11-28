@@ -6,52 +6,52 @@
     "--enable-features=EmailVerificationProtocol"
   ],
   "target": "http://localhost:8787/",
-  "code_sha": "e87a1d022334d784",
+  "code_sha": "90dc61b6ec658202",
   "steps": [
     {
-      "at": "2026-11-28T21:24:46.232Z",
+      "at": "2026-11-28T21:32:35.572Z",
       "name": "console",
       "type": "log",
       "text": "navigator.login.setStatus(logged-in)"
     },
     {
-      "at": "2026-11-28T21:24:46.281Z",
+      "at": "2026-11-28T21:32:35.613Z",
       "name": "issuer_session",
       "logged_in_text": 1,
       "navigator_login": true
     },
     {
-      "at": "2026-11-28T21:24:46.361Z",
+      "at": "2026-11-28T21:32:35.705Z",
       "name": "console",
       "type": "error",
       "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
     },
     {
-      "at": "2026-11-28T21:24:46.365Z",
+      "at": "2026-11-28T21:32:35.710Z",
       "name": "verifier_page",
       "identity_credential": "function",
       "otp_credential": true,
       "hidden_token_inputs": 1
     },
     {
-      "at": "2026-11-28T21:24:50.625Z",
+      "at": "2026-11-28T21:32:40.033Z",
       "name": "prompt_before_click",
       "screen": "results/evp-flag-local-screen-prompt.png"
     },
     {
-      "at": "2026-11-28T21:24:50.954Z",
+      "at": "2026-11-28T21:32:40.356Z",
       "name": "x11_click",
       "out": "clicked 801,413"
     },
     {
-      "at": "2026-11-28T21:24:55.201Z",
+      "at": "2026-11-28T21:32:44.559Z",
       "name": "after_blur",
       "screen": "results/evp-flag-local-screen-after-blur.png",
       "issuer_requests_so_far": 8,
       "token_value_length": 0
     },
     {
-      "at": "2026-11-28T21:24:57.017Z",
+      "at": "2026-11-28T21:32:46.317Z",
       "name": "result",
       "text": "Verified demo@rowan.fyi was verified by https://rowan.fyi. No email was sent."
     }
@@ -108,14 +108,14 @@
       "body": null
     },
     {
-      "url": "https://rowan.fyi/.well-known/web-identity",
-      "status": 200,
-      "body": "{\"provider_urls\":[\"https://rowan.fyi/made/email-provider/config.json\"],\"accounts_endpoint\":\"https://rowan.fyi/made/email-provider/accounts\",\"login_url\":\"https://rowan.fyi/made/email-provider/\"}"
-    },
-    {
       "url": "https://rowan.fyi/.well-known/email-verification",
       "status": 200,
       "body": "{\"issuer\":\"https://rowan.fyi\",\"issuance_endpoint\":\"https://rowan.fyi/made/email-provider/issuance\",\"jwks_uri\":\"https://rowan.fyi/made/email-provider/jwks\",\"signing_alg_values_supported\":[\"Ed25519\",\"EdDSA\"],\"private_email_supported\":false}"
+    },
+    {
+      "url": "https://rowan.fyi/.well-known/web-identity",
+      "status": 200,
+      "body": "{\"provider_urls\":[\"https://rowan.fyi/made/email-provider/config.json\"],\"accounts_endpoint\":\"https://rowan.fyi/made/email-provider/accounts\",\"login_url\":\"https://rowan.fyi/made/email-provider/\"}"
     },
     {
       "url": "https://rowan.fyi/made/email-provider/accounts",
@@ -130,7 +130,7 @@
     {
       "url": "https://rowan.fyi/made/email-provider/issuance",
       "status": 200,
-      "body": "{\"issuance_token\":\"eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiZGVtby1rZXktMjAyNiIsInR5cCI6ImV2dCtqd3QifQ.eyJpc3MiOiJodHRwczovL3Jvd2FuLmZ5aSIsImlhdCI6MTc5NTkwMTA5MCwiZXhwIjoxNzk1OTAxMzkwLCJjbmYiOnsiandrIjp7Imt0eSI6Ik9LUCIsImFsZyI6IkVkMjU1MTkiLCJjcnYiOiJFZDI1NTE5IiwieCI6Ill4di1XVTVOeEZsSGxfaFo4aGFWZ2hSMDhRQmhQNmI2ZnBESThXcGdnQTQifX0sImVtYWlsIjoiZGVtb0Byb3dhbi5meWkiLCJlbWFpbF92ZXJpZmllZCI6dHJ1ZX0.vUD1ox_HAhXehK"
+      "body": "{\"issuance_token\":\"eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiZGVtby1rZXktMjAyNiIsInR5cCI6ImV2dCtqd3QifQ.eyJpc3MiOiJodHRwczovL3Jvd2FuLmZ5aSIsImlhdCI6MTc5NTkwMTU2MCwiZXhwIjoxNzk1OTAxODYwLCJjbmYiOnsiandrIjp7Imt0eSI6Ik9LUCIsImFsZyI6IkVkMjU1MTkiLCJjcnYiOiJFZDI1NTE5IiwieCI6IjhUQldERGFBVWU3ejN1a2RsQmpxTFp0YlpjQ3cycF9yYnIyei1BR0ZGY00ifX0sImVtYWlsIjoiZGVtb0Byb3dhbi5meWkiLCJlbWFpbF92ZXJpZmllZCI6dHJ1ZX0.0pdiHGIMdo7Svv"
     }
   ],
   "fedcm_dialogs": []

@@ -34,8 +34,11 @@ export async function mintToken({
   return `${evtJwt}~${kbJwt}`;
 }
 
-export function offlineNetwork(issuer, { dnsIss = new URL(issuer.iss).host } = {}) {
+export function offlineNetwork(issuer, { dnsIss = new URL(issuer.iss).host, jwksUri = `${issuer.iss}/jwks` } = {}) {
+  const fetched = [];
   return {
+    fetched,
+    jwksCache: new Map(), // fresh per test: every test issuer shares one iss
     resolveTxt: async (name) => {
       if (name === "_email-verification.example.test") return [[`iss=${dnsIss}`]];
       const err = new Error("ENOTFOUND");
@@ -43,10 +46,11 @@ export function offlineNetwork(issuer, { dnsIss = new URL(issuer.iss).host } = {
       throw err;
     },
     fetchJson: async (url) => {
+      fetched.push(url);
       if (url === `${issuer.iss}/.well-known/email-verification`) {
-        return { issuer: issuer.iss, jwks_uri: `${issuer.iss}/jwks`, signing_alg_values_supported: ["Ed25519", "EdDSA"] };
+        return { issuer: issuer.iss, jwks_uri: jwksUri, signing_alg_values_supported: ["Ed25519", "EdDSA"] };
       }
-      if (url === `${issuer.iss}/jwks`) return issuer.jwks;
+      if (url === jwksUri) return issuer.jwks;
       throw new Error(`unexpected fetch ${url}`);
     },
   };

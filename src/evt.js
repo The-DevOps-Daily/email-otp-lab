@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { resolveTxt as dnsResolveTxt } from "node:dns/promises";
 import { SDJwtInstance, decodeSdJwtSync } from "@sd-jwt/core";
 import { compactVerify, importJWK } from "jose";
+import { issuerProblem, safeFetchJson } from "./safe-fetch.js";
 
 const ALLOWED_ALGS = ["Ed25519", "EdDSA", "ES256"];
 
@@ -13,11 +14,8 @@ export const hasher = (data, alg = "sha-256") =>
     .update(data)
     .digest();
 
-async function defaultFetchJson(url) {
-  const res = await fetch(url, { redirect: "error", headers: { accept: "application/json" } });
-  if (!res.ok) throw new Error(`GET ${url} returned ${res.status}`);
-  return res.json();
-}
+const JWKS_TTL_MS = 10 * 60_000;
+const defaultJwksCache = new Map(); // jwks_uri -> { at, jwks }
 
 async function verifyWithAnyKey(token, keys, alg) {
   for (const jwk of keys) {
@@ -50,7 +48,9 @@ export async function verifyEvt({
   now = () => Date.now(),
   maxAgeSeconds = 300,
   resolveTxt = dnsResolveTxt,
-  fetchJson = defaultFetchJson,
+  fetchJson = safeFetchJson,
+  allowedIssuers, // optional list of issuer origins, e.g. ["https://accounts.google.com"]
+  jwksCache = defaultJwksCache,
 }) {
   if (!token) throw new EvtError("parse", "empty token field, fall back to sending a code");
   if (!nonce) throw new EvtError("parse", "no session nonce");
@@ -88,14 +88,44 @@ export async function verifyEvt({
     throw new EvtError("dns", `no _email-verification record for ${domain}: ${err.code ?? err.message}`);
   }
   const issHosts = records.filter((r) => r.startsWith("iss=")).map((r) => r.slice(4).trim());
-  if (!issHosts.some((h) => `https://${h}` === evt.iss)) {
-    throw new EvtError("dns", `DNS says ${issHosts.join(",") || "nothing"}, token says ${evt.iss}`);
-  }
+  // The token's iss is untrusted until DNS for the email's domain names it.
+  // From here on, `issuer` is the value we derived, not the token's.
+  const issuer = issHosts.map((h) => `https://${h}`).find((o) => o === evt.iss);
+  if (!issuer) throw new EvtError("dns", `DNS says ${issHosts.join(",") || "nothing"}, token says ${evt.iss}`);
+  // Whoever owns the email domain controls that DNS record, so the host is
+  // still untrusted input: allowlist it if you can, and only contact https
+  // hostnames on public addresses (safeFetchJson checks the addresses).
+  const problem = issuerProblem(issuer);
+  if (problem) throw new EvtError("issuer", problem);
+  if (allowedIssuers && !allowedIssuers.includes(issuer)) throw new EvtError("issuer", `${issuer} is not on the allowlist`);
 
   // 4. Issuer metadata and keys.
-  const metadata = await fetchJson(`${evt.iss}/.well-known/email-verification`);
-  if (metadata.issuer !== undefined && metadata.issuer !== evt.iss) throw new EvtError("issuer", "metadata issuer mismatch");
-  const jwks = await fetchJson(metadata.jwks_uri);
+  let metadata;
+  try {
+    metadata = await fetchJson(`${issuer}/.well-known/email-verification`);
+  } catch (err) {
+    throw new EvtError("issuer", err.message);
+  }
+  if (metadata.issuer !== undefined && metadata.issuer !== issuer) throw new EvtError("issuer", "metadata issuer mismatch");
+  let jwksUrl;
+  try {
+    jwksUrl = new URL(metadata.jwks_uri);
+  } catch {
+    throw new EvtError("issuer", "jwks_uri is not a URL");
+  }
+  if (jwksUrl.protocol !== "https:" || jwksUrl.origin !== issuer) {
+    throw new EvtError("issuer", `jwks_uri must be https on ${issuer}, got ${jwksUrl.origin}`);
+  }
+  let jwks = jwksCache.get(jwksUrl.href)?.at > now() - JWKS_TTL_MS ? jwksCache.get(jwksUrl.href).jwks : null;
+  if (!jwks) {
+    try {
+      jwks = await fetchJson(jwksUrl.href);
+    } catch (err) {
+      throw new EvtError("issuer", err.message);
+    }
+    if (!Array.isArray(jwks?.keys)) throw new EvtError("issuer", "JWKS has no keys array");
+    jwksCache.set(jwksUrl.href, { at: now(), jwks });
+  }
   const keys = evtHeader.kid ? jwks.keys.filter((k) => k.kid === evtHeader.kid) : jwks.keys;
 
   // 5. Signatures and key binding. The option names matter: @sd-jwt/core

@@ -12,6 +12,9 @@ import { sendSmtpfast } from "./src/providers.js";
 const PORT = Number(process.env.PORT ?? 8787);
 const APP_ORIGIN = process.env.APP_ORIGIN ?? `http://localhost:${PORT}`;
 const OT_TOKEN = process.env.ORIGIN_TRIAL_TOKEN ?? "";
+// Comma-separated issuer origins, e.g. https://accounts.google.com. Empty
+// means any issuer that DNS names and that passes the public-address checks.
+const ALLOWED_ISSUERS = process.env.EVP_ALLOWED_ISSUERS ? process.env.EVP_ALLOWED_ISSUERS.split(",").map((s) => s.trim()) : undefined;
 const LOG = process.env.EVP_LOG ?? "results/server-log.jsonl";
 const store = new CodeStore({ secret: process.env.CODE_SECRET ?? randomBytes(32).toString("hex") });
 const sessions = new Map(); // sid -> { nonce, email }
@@ -97,7 +100,7 @@ const server = createServer(async (req, res) => {
       s.nonce = undefined; // a nonce is good for one submission
       if (form.token) {
         try {
-          const ok = await verifyEvt({ token: form.token, email, nonce, audience: APP_ORIGIN });
+          const ok = await verifyEvt({ token: form.token, email, nonce, audience: APP_ORIGIN, allowedIssuers: ALLOWED_ISSUERS });
           log({ event: "evt_verified", email: ok.email, iss: ok.iss, token_length: form.token.length });
           if (process.env.EVP_CAPTURE === "1") {
             // Lab only: keep the token so scripts/07 can replay it elsewhere.

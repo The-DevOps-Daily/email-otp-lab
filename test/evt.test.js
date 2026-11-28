@@ -102,3 +102,56 @@ test("Chrome guide snippet as published: accepts a token bound to another site a
   assert.equal(out.verifiedPayload.email, EMAIL);
   assert.equal(out.kbChecked, false);
 });
+
+// SSRF guards: the issuer host and jwks_uri come from DNS and metadata that
+// the owner of the email domain controls.
+async function withNetwork(netOptions, verifyOptions = {}) {
+  const issuer = await makeIssuer();
+  const token = await mintToken({ issuer, email: EMAIL, nonce: NONCE, audience: AUD });
+  const net = offlineNetwork(issuer, netOptions);
+  const run = () => verifyEvt({ token, email: EMAIL, nonce: NONCE, audience: AUD, ...net, ...verifyOptions });
+  return { run, net };
+}
+
+test("a forged iss is never fetched", async () => {
+  const issuer = await makeIssuer("https://169.254.169.254");
+  const token = await mintToken({ issuer, email: EMAIL, nonce: NONCE, audience: AUD });
+  const net = offlineNetwork(await makeIssuer()); // DNS still says issuer.test
+  await assert.rejects(verifyEvt({ token, email: EMAIL, nonce: NONCE, audience: AUD, ...net }), (e) => e.step === "dns");
+  assert.deepEqual(net.fetched, []);
+});
+
+test("an issuer that is an IP literal is refused before any fetch", async () => {
+  const issuer = await makeIssuer("https://10.0.0.5");
+  const token = await mintToken({ issuer, email: EMAIL, nonce: NONCE, audience: AUD });
+  const net = offlineNetwork(issuer, { dnsIss: "10.0.0.5" });
+  await assert.rejects(verifyEvt({ token, email: EMAIL, nonce: NONCE, audience: AUD, ...net }), /IP literal/);
+  assert.deepEqual(net.fetched, []);
+});
+
+test("an issuer off the allowlist is refused before any fetch", async () => {
+  const { run, net } = await withNetwork({}, { allowedIssuers: ["https://accounts.google.com"] });
+  await assert.rejects(run(), /not on the allowlist/);
+  assert.deepEqual(net.fetched, []);
+});
+
+test("jwks_uri on another origin is refused", async () => {
+  const { run, net } = await withNetwork({ jwksUri: "https://169.254.169.254/latest/meta-data" });
+  await assert.rejects(run(), /jwks_uri must be https on https:\/\/issuer.test/);
+  assert.equal(net.fetched.length, 1); // metadata only
+});
+
+test("http jwks_uri is refused", async () => {
+  const { run } = await withNetwork({ jwksUri: "http://issuer.test/jwks" });
+  await assert.rejects(run(), /jwks_uri must be https/);
+});
+
+test("JWKS is cached between verifications", async () => {
+  const issuer = await makeIssuer();
+  const net = offlineNetwork(issuer);
+  for (let i = 0; i < 2; i++) {
+    const token = await mintToken({ issuer, email: EMAIL, nonce: NONCE, audience: AUD });
+    await verifyEvt({ token, email: EMAIL, nonce: NONCE, audience: AUD, ...net });
+  }
+  assert.equal(net.fetched.filter((u) => u.endsWith("/jwks")).length, 1);
+});
