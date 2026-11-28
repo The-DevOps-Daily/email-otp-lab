@@ -1,0 +1,147 @@
+{
+  "mode": "ot-demo",
+  "channel": "chromium",
+  "headless": false,
+  "args": [],
+  "target": "https://rowan.fyi/made/email-verification/",
+  "code_sha": "e87a1d022334d784",
+  "steps": [
+    {
+      "at": "2026-11-28T21:25:29.754Z",
+      "name": "console",
+      "type": "log",
+      "text": "navigator.login.setStatus(logged-in)"
+    },
+    {
+      "at": "2026-11-28T21:25:29.793Z",
+      "name": "issuer_session",
+      "logged_in_text": 1,
+      "navigator_login": true
+    },
+    {
+      "at": "2026-11-28T21:25:29.915Z",
+      "name": "verifier_page",
+      "identity_credential": "function",
+      "otp_credential": true,
+      "hidden_token_inputs": 1
+    },
+    {
+      "at": "2026-11-28T21:25:34.219Z",
+      "name": "prompt_before_click",
+      "screen": "results/evp-ot-demo-screen-prompt.png"
+    },
+    {
+      "at": "2026-11-28T21:25:34.549Z",
+      "name": "x11_click",
+      "out": "clicked 657,670"
+    },
+    {
+      "at": "2026-11-28T21:25:38.782Z",
+      "name": "after_blur",
+      "screen": "results/evp-ot-demo-screen-after-blur.png",
+      "issuer_requests_so_far": 9,
+      "token_value_length": 0
+    },
+    {
+      "at": "2026-11-28T21:25:40.565Z",
+      "name": "result",
+      "text": "Relying party - Email Verification demo The Email Verification API and protocol let the browser and your email provider talk directly to verify an address, so you can skip the magic link or OTP entirely. This page plays the relying party: the site asking you to prove the address. Read the Email Verification documentation and verifier guide for the full picture. Requires Chrome 150+, you're on Chrome 159: the API is supported. ✅ Signed in to the demo provider as demo@rowan.fyi. Manage the session . Enter an email address and press Sign up. You can open the Network panel in DevTools to inspect the requests Chrome sends to the provider in the background. Email address: Sign up 🎉 Email successfully verified! Verified email as: demo@rowan.fyi Verification steps Expand the sections to see debugging detail for each step: Step 1: Parse the token SUCCESS Parse the submitted token into its EVT and Key Binding JWT (KB-JWT) components, and decode their headers and payloads. Show debugging detail Step 2: Validate expected values and session binding SUCCESS Verify the email address and verification status claims match the form submission before running cryptographic checks. Show debugging detail Step 3: Validate DNS record SUCCESS Query the domain's DNS TXT record to check if it delegates verification authority to the token issuer. Show debugging detail Step 4: Issuer discovery & JWKS fetching SUCCESS Fetch the issuer's well-known configuration and JWKS public keys from their authoritativ"
+    }
+  ],
+  "browser_version": "159.0.8154.6",
+  "issuer_requests": [
+    {
+      "method": "GET",
+      "url": "https://rowan.fyi/made/email-provider/"
+    },
+    {
+      "method": "POST",
+      "url": "https://rowan.fyi/made/email-provider/"
+    },
+    {
+      "method": "GET",
+      "url": "https://rowan.fyi/made/email-verification/"
+    },
+    {
+      "method": "GET",
+      "url": "https://dns.google/resolve?type=txt&do=1&name=_email-verification.rowan.fyi"
+    },
+    {
+      "method": "GET",
+      "url": "https://rowan.fyi/.well-known/email-verification"
+    },
+    {
+      "method": "GET",
+      "url": "https://rowan.fyi/.well-known/web-identity"
+    },
+    {
+      "method": "GET",
+      "url": "https://rowan.fyi/made/email-provider/accounts"
+    },
+    {
+      "method": "POST",
+      "url": "https://rowan.fyi/made/email-provider/issuance"
+    },
+    {
+      "method": "GET",
+      "url": "https://rowan.fyi/made/email-provider/jwks"
+    },
+    {
+      "method": "POST",
+      "url": "https://rowan.fyi/made/email-verification/"
+    }
+  ],
+  "issuer_responses": [
+    {
+      "url": "https://rowan.fyi/made/email-provider/",
+      "status": 200,
+      "body": null
+    },
+    {
+      "url": "https://rowan.fyi/made/email-provider/",
+      "status": 200,
+      "body": null
+    },
+    {
+      "url": "https://rowan.fyi/made/email-verification/",
+      "status": 200,
+      "body": null
+    },
+    {
+      "url": "https://dns.google/resolve?type=txt&do=1&name=_email-verification.rowan.fyi",
+      "status": 200,
+      "body": null
+    },
+    {
+      "url": "https://rowan.fyi/.well-known/web-identity",
+      "status": 200,
+      "body": "{\"provider_urls\":[\"https://rowan.fyi/made/email-provider/config.json\"],\"accounts_endpoint\":\"https://rowan.fyi/made/email-provider/accounts\",\"login_url\":\"https://rowan.fyi/made/email-provider/\"}"
+    },
+    {
+      "url": "https://rowan.fyi/.well-known/email-verification",
+      "status": 200,
+      "body": "{\"issuer\":\"https://rowan.fyi\",\"issuance_endpoint\":\"https://rowan.fyi/made/email-provider/issuance\",\"jwks_uri\":\"https://rowan.fyi/made/email-provider/jwks\",\"signing_alg_values_supported\":[\"Ed25519\",\"EdDSA\"],\"private_email_supported\":false}"
+    },
+    {
+      "url": "https://rowan.fyi/made/email-provider/accounts",
+      "status": 200,
+      "body": "{\"accounts\":[{\"id\":\"demo-evt-user\",\"name\":\"Demosthenes User\",\"email\":\"demo@rowan.fyi\",\"given_name\":\"Demo\"}]}"
+    },
+    {
+      "url": "https://rowan.fyi/made/email-provider/jwks",
+      "status": 200,
+      "body": null
+    },
+    {
+      "url": "https://rowan.fyi/made/email-provider/issuance",
+      "status": 200,
+      "body": "{\"issuance_token\":\"eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiZGVtby1rZXktMjAyNiIsInR5cCI6ImV2dCtqd3QifQ.eyJpc3MiOiJodHRwczovL3Jvd2FuLmZ5aSIsImlhdCI6MTc5NTkwMTEzNCwiZXhwIjoxNzk1OTAxNDM0LCJjbmYiOnsiandrIjp7Imt0eSI6Ik9LUCIsImFsZyI6IkVkMjU1MTkiLCJjcnYiOiJFZDI1NTE5IiwieCI6Ii12c0NSTndSM1d2RmdEYjFXbFo0V1hfdmo0blVLckltV21NZ0xmNk9wT2cifX0sImVtYWlsIjoiZGVtb0Byb3dhbi5meWkiLCJlbWFpbF92ZXJpZmllZCI6dHJ1ZX0.YeRETC-EL3sErr"
+    },
+    {
+      "url": "https://rowan.fyi/made/email-verification/",
+      "status": 200,
+      "body": null
+    }
+  ],
+  "fedcm_dialogs": []
+}

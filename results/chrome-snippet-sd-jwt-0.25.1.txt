@@ -1,0 +1,16 @@
+# @sd-jwt/core 0.25.1 (import renamed: SdJwtInstance as SDJwtInstance)
+2026-11-28T21:17:56Z
+✔ a well-formed token verifies (90.844941ms)
+✔ email comparison is case-insensitive (16.627998ms)
+✔ empty token field means fall back to a code (2.584917ms)
+✔ wrong nonce (token minted for another session) (14.714291ms)
+✔ wrong audience (token minted for another site) (10.218798ms)
+✔ KB-JWT signed by a key other than cnf (12.738548ms)
+✔ email in the form differs from the token (5.982893ms)
+✔ email_verified false (7.167334ms)
+✔ old token (6.249517ms)
+✔ DNS delegates to a different issuer (7.776861ms)
+✔ EVT signed by a key the issuer does not publish (9.186909ms)
+✔ Chrome guide snippet as published: accepts a token bound to another site and session (9.600124ms)
+ℹ pass 12
+ℹ fail 0

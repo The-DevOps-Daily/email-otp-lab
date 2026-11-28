@@ -1,0 +1,23 @@
+{
+  "name": "email-otp-lab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Email verification codes done carefully, plus the OTP-Token header and the Chrome Email Verification API, tested with real sends.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test \"test/*.test.js\"",
+    "send": "node scripts/01-send-header-variants.js",
+    "fetch": "node scripts/02-fetch-received.js",
+    "check": "node scripts/03-check-headers.js",
+    "tamper": "node scripts/04-tamper-otp-token.js"
+  },
+  "dependencies": {
+    "@sd-jwt/core": "0.24.3",
+    "jose": "6.2.17",
+    "mailauth": "8.0.6",
+    "structured-headers": "2.1.1"
+  }
+}

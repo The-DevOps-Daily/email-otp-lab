@@ -1,0 +1,49 @@
+{
+  "run_id": "44f0223b-a3f9-49f0-af26-03c87bfb27a8",
+  "code_sha": "062fb0a25ec85656",
+  "received": [
+    {
+      "variant": "v5-resend",
+      "received_id": "cmx0wybdo002ugqutkmphdpqt",
+      "received_at": "2026-11-28T21:19:35.542Z",
+      "delay_s": 1.6,
+      "raw_bytes": 5137
+    },
+    {
+      "variant": "v6-control-no-header",
+      "received_id": "cmx0wyb2v002tgqut5x33c6ud",
+      "received_at": "2026-11-28T21:19:35.012Z",
+      "delay_s": 0.6,
+      "raw_bytes": 5094
+    },
+    {
+      "variant": "v3-token-param",
+      "received_id": "cmx0wyakn002pgqutaymu9iut",
+      "received_at": "2026-11-28T21:19:34.243Z",
+      "delay_s": 0.7,
+      "raw_bytes": 5200
+    },
+    {
+      "variant": "v4-duplicate",
+      "received_id": "cmx0wyakd002ogquthtotdqhw",
+      "received_at": "2026-11-28T21:19:34.335Z",
+      "delay_s": 0.5,
+      "raw_bytes": 5198
+    },
+    {
+      "variant": "v2-long-line",
+      "received_id": "cmx0wyae3002lgqut80w4lxqz",
+      "received_at": "2026-11-28T21:19:34.005Z",
+      "delay_s": 0.6,
+      "raw_bytes": 5265
+    },
+    {
+      "variant": "v1-draft-form",
+      "received_id": "cmx0wyabi002jgqutqvmwfoyk",
+      "received_at": "2026-11-28T21:19:33.949Z",
+      "delay_s": 1.2,
+      "raw_bytes": 5144
+    }
+  ],
+  "missing": []
+}
