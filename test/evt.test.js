@@ -174,3 +174,32 @@ test("an issuer JWT whose typ is not evt+jwt is refused", async () => {
   const { token, net } = await setup({ typ: "JWT" });
   await assert.rejects(verifyEvt({ token, email: EMAIL, nonce: NONCE, audience: AUD, ...net }), /expected evt\+jwt/);
 });
+
+test("an aborted verification stops its DNS and HTTP work and settles", async () => {
+  const issuer = await makeIssuer();
+  const token = await mintToken({ issuer, email: EMAIL, nonce: NONCE, audience: AUD });
+  const net = offlineNetwork(issuer);
+  const seen = { dnsSignal: null, fetchSignal: null };
+  const hang = (signal) =>
+    new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted by signal")), { once: true }));
+  const ac = new AbortController();
+  const started = Date.now();
+  const p = verifyEvt({
+    token, email: EMAIL, nonce: NONCE, audience: AUD, jwksCache: net.jwksCache, signal: ac.signal,
+    resolveTxt: async (name, opts) => ((seen.dnsSignal = opts?.signal), net.resolveTxt(name)),
+    fetchJson: (url, opts) => ((seen.fetchSignal = opts?.signal), hang(opts.signal)),
+  });
+  setTimeout(() => ac.abort(new Error("deadline")), 100);
+  await assert.rejects(p, /aborted by signal/);
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(seen.dnsSignal, ac.signal);
+  assert.equal(seen.fetchSignal, ac.signal);
+});
+
+test("an already-aborted signal does no work", async () => {
+  const { token, net } = await setup();
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(verifyEvt({ token, email: EMAIL, nonce: NONCE, audience: AUD, ...net, signal: ac.signal }), /cancelled/);
+  assert.deepEqual(net.fetched, []);
+});

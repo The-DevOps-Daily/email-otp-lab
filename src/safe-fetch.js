@@ -80,9 +80,10 @@ export function issuerProblem(origin) {
  */
 export function safeFetchJson(
   url,
-  { timeoutMs = 5000, maxBytes = 64 * 1024, lookup = dnsLookup, isBlocked = isBlockedAddress, ca, testOnlyAllowPort = false } = {},
+  { timeoutMs = 5000, maxBytes = 64 * 1024, lookup = dnsLookup, isBlocked = isBlockedAddress, ca, testOnlyAllowPort = false, signal } = {},
 ) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason ?? new Error("aborted"));
     let u;
     try {
       u = new URL(url);
@@ -136,7 +137,13 @@ export function safeFetchJson(
     // `timeout` above is an idle timeout; a server that sends one byte at a
     // time never trips it. The deadline bounds the whole request.
     const deadline = setTimeout(() => req.destroy(new Error(`GET ${url} exceeded ${timeoutMs} ms`)), timeoutMs);
-    req.on("close", () => clearTimeout(deadline));
+    // The caller's signal stops the request too (verifyEvt passes one down).
+    const onAbort = () => req.destroy(signal.reason ?? new Error("aborted"));
+    signal?.addEventListener("abort", onAbort, { once: true });
+    req.on("close", () => {
+      clearTimeout(deadline);
+      signal?.removeEventListener("abort", onAbort);
+    });
     req.on("timeout", () => req.destroy(new Error(`GET ${url} timed out`)));
     req.on("error", reject);
     req.end();

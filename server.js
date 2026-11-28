@@ -8,7 +8,7 @@
 // proxy sets, and only on connections that come from that proxy.
 import { createServer } from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { CodeStore } from "./src/codes.js";
 import { verifyEvt } from "./src/evt.js";
 import { buildVerificationEmail } from "./src/message.js";
@@ -21,7 +21,7 @@ const OT_TOKEN = process.env.ORIGIN_TRIAL_TOKEN ?? "";
 // means any issuer that DNS names and that passes the public-address checks.
 const ALLOWED_ISSUERS = process.env.EVP_ALLOWED_ISSUERS ? process.env.EVP_ALLOWED_ISSUERS.split(",").map((s) => s.trim()) : undefined;
 const LOG = process.env.EVP_LOG ?? "results/server-log.jsonl";
-const LOG_MAX_BYTES = 5 * 1024 * 1024;
+const LOG_MAX_BYTES = Number(process.env.EVP_LOG_MAX_BYTES ?? 5 * 1024 * 1024);
 const SESSION_TTL_MS = 30 * 60_000;
 const SESSION_MAX = 10_000;
 const POSTS_PER_IP_PER_10_MIN = 30;
@@ -32,13 +32,19 @@ const store = new CodeStore({ secret: process.env.CODE_SECRET ?? randomBytes(32)
 const sessions = new Map(); // sid -> session, oldest first
 const postsByIp = new Map(); // ip -> [timestamps]
 let evtInFlight = 0;
-let logBytes = 0;
 mkdirSync("results", { recursive: true });
+let logBytes = existsSync(LOG) ? statSync(LOG).size : 0;
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+// The log is bounded by rotation, not by going quiet: at the cap the file
+// moves to <log>.1 (replacing the previous one) and logging continues, so
+// filling the log never turns logging off.
 function log(event) {
   const line = JSON.stringify({ at: new Date().toISOString(), ...event }) + "\n";
-  if (logBytes + line.length > LOG_MAX_BYTES) return; // bounded: stop logging, keep serving
+  if (logBytes + line.length > LOG_MAX_BYTES && logBytes > 0) {
+    renameSync(LOG, `${LOG}.1`);
+    logBytes = 0;
+  }
   logBytes += line.length;
   appendFileSync(LOG, line);
 }
@@ -143,20 +149,29 @@ function fail(res, status, message) {
   return res.end(page(`<p>${esc(message)}</p>`));
 }
 
+// At most MAX_EVT_IN_FLIGHT verifications run at once. The slot is released
+// only when verifyEvt itself settles, not when the response stops waiting,
+// and the deadline aborts verifyEvt's DNS and HTTP work so it settles soon.
 async function tryEvt(form, email, nonce) {
   if (evtInFlight >= MAX_EVT_IN_FLIGHT) throw Object.assign(new Error("busy, falling back to a code"), { step: "busy" });
   evtInFlight += 1;
+  const ac = new AbortController();
+  const work = verifyEvt({ token: form.token, email, nonce, audience: APP_ORIGIN, allowedIssuers: ALLOWED_ISSUERS, signal: ac.signal })
+    .finally(() => {
+      evtInFlight -= 1;
+    });
+  work.catch(() => {}); // the race below reports the error; avoid an unhandled rejection after a timeout
   let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      ac.abort(new Error("deadline"));
+      reject(Object.assign(new Error("verification took too long"), { step: "deadline" }));
+    }, EVT_DEADLINE_MS);
+  });
   try {
-    return await Promise.race([
-      verifyEvt({ token: form.token, email, nonce, audience: APP_ORIGIN, allowedIssuers: ALLOWED_ISSUERS }),
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(Object.assign(new Error("verification took too long"), { step: "deadline" })), EVT_DEADLINE_MS);
-      }),
-    ]);
+    return await Promise.race([work, deadline]);
   } finally {
     clearTimeout(timer);
-    evtInFlight -= 1;
   }
 }
 

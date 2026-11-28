@@ -18,9 +18,16 @@ const JWKS_TTL_MS = 10 * 60_000;
 const JWKS_CACHE_MAX = 100;
 const defaultJwksCache = new Map(); // jwks_uri -> { at, jwks }, oldest first
 
-// DNS answers bounded in time, like the HTTP fetches.
-const resolver = new Resolver({ timeout: 3000, tries: 2 });
-const dnsResolveTxt = (name) => resolver.resolveTxt(name);
+// Time budget: one DNS query (2 s) and two HTTP fetches (3 s each) add up
+// to 8 s, below the demo server's 10 s deadline. A signal stops all of them.
+const DNS_TIMEOUT_MS = 2000;
+const FETCH_TIMEOUT_MS = 3000;
+function dnsResolveTxt(name, { signal } = {}) {
+  const resolver = new Resolver({ timeout: DNS_TIMEOUT_MS, tries: 1 });
+  const onAbort = () => resolver.cancel();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  return resolver.resolveTxt(name).finally(() => signal?.removeEventListener("abort", onAbort));
+}
 
 // Issuers whose documented jwks_uri is on another origin. Chrome's verifier
 // guide gives Gmail's: issuer https://accounts.google.com, keys at
@@ -65,7 +72,12 @@ export async function verifyEvt({
   allowedIssuers, // optional list of issuer origins, e.g. ["https://accounts.google.com"]
   jwksOrigins = TRUSTED_JWKS_ORIGINS,
   jwksCache = defaultJwksCache,
+  signal, // AbortSignal: stops DNS and HTTP work when the caller gives up
 }) {
+  const checkAborted = () => {
+    if (signal?.aborted) throw new EvtError("aborted", "verification was cancelled");
+  };
+  checkAborted();
   if (!token) throw new EvtError("parse", "empty token field, fall back to sending a code");
   if (!nonce) throw new EvtError("parse", "no session nonce");
   // Without an audience the library would skip the audience comparison.
@@ -106,7 +118,7 @@ export async function verifyEvt({
   const domain = String(email).split("@").pop().toLowerCase();
   let records;
   try {
-    records = (await resolveTxt(`_email-verification.${domain}`)).map((chunks) => chunks.join(""));
+    records = (await resolveTxt(`_email-verification.${domain}`, { signal })).map((chunks) => chunks.join(""));
   } catch (err) {
     throw new EvtError("dns", `no _email-verification record for ${domain}: ${err.code ?? err.message}`);
   }
@@ -125,7 +137,8 @@ export async function verifyEvt({
   // 4. Issuer metadata and keys.
   let metadata;
   try {
-    metadata = await fetchJson(`${issuer}/.well-known/email-verification`);
+    checkAborted();
+    metadata = await fetchJson(`${issuer}/.well-known/email-verification`, { signal, timeoutMs: FETCH_TIMEOUT_MS });
   } catch (err) {
     throw new EvtError("issuer", err.message);
   }
@@ -143,7 +156,8 @@ export async function verifyEvt({
   let jwks = jwksCache.get(jwksUrl.href)?.at > now() - JWKS_TTL_MS ? jwksCache.get(jwksUrl.href).jwks : null;
   if (!jwks) {
     try {
-      jwks = await fetchJson(jwksUrl.href);
+      checkAborted();
+      jwks = await fetchJson(jwksUrl.href, { signal, timeoutMs: FETCH_TIMEOUT_MS });
     } catch (err) {
       throw new EvtError("issuer", err.message);
     }

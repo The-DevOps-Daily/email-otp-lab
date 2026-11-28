@@ -106,6 +106,17 @@ test("IP literals, non-default ports and credentials are refused inside the help
   await assert.rejects(safeFetchJson("https://u:p@issuer.test/jwks"), /credentials/);
 });
 
+test("an AbortSignal stops a request in flight", async () => {
+  const ac = new AbortController();
+  setTimeout(() => ac.abort(new Error("caller gave up")), 200);
+  const started = Date.now();
+  await assert.rejects(
+    safeFetchJson(url("/slow"), { lookup: toLoopback, isBlocked: testOnlyAllowLoopback, testOnlyAllowPort: true, ca, timeoutMs: 5000, signal: ac.signal }),
+    /caller gave up/,
+  );
+  assert.ok(Date.now() - started < 1500);
+});
+
 test("http URLs are refused", async () => {
   await assert.rejects(safeFetchJson("http://issuer.test/jwks"), /non-https/);
 });

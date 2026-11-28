@@ -2,7 +2,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -13,7 +13,7 @@ let child, dir;
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "otp-lab-server-"));
   child = spawn(process.execPath, ["server.js"], {
-    env: { ...process.env, PORT: String(port), APP_ORIGIN: origin, EVP_LOG: join(dir, "log.jsonl"), SMTPFAST_API_KEY: "" },
+    env: { ...process.env, PORT: String(port), APP_ORIGIN: origin, EVP_LOG: join(dir, "log.jsonl"), EVP_LOG_MAX_BYTES: "400", SMTPFAST_API_KEY: "" },
     stdio: ["ignore", "pipe", "inherit"],
   });
   await new Promise((resolve) => child.stdout.once("data", resolve));
@@ -63,4 +63,15 @@ test("a bad token falls back to a code instead of verifying", async () => {
   const res = await form("/start", { email: "b@example.com", token: "not.a.token~x" }, { cookie });
   assert.equal(res.status, 200);
   assert.match(await res.text(), /6-digit code/);
+});
+
+test("a full log rotates and logging continues", async () => {
+  for (let i = 0; i < 4; i++) {
+    const cookie = await newSession();
+    await form("/start", { email: `rot${i}@example.com`, token: "bad~token" }, { cookie });
+  }
+  assert.ok(existsSync(join(dir, "log.jsonl.1")), "rotated file exists");
+  const current = readFileSync(join(dir, "log.jsonl"), "utf8");
+  assert.ok(current.length <= 400 + 300);
+  assert.match(current, /rot3@example.com/); // the newest events are still logged
 });
