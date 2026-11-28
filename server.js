@@ -23,14 +23,16 @@ const ALLOWED_ISSUERS = process.env.EVP_ALLOWED_ISSUERS ? process.env.EVP_ALLOWE
 const LOG = process.env.EVP_LOG ?? "results/server-log.jsonl";
 const LOG_MAX_BYTES = Number(process.env.EVP_LOG_MAX_BYTES ?? 5 * 1024 * 1024);
 const SESSION_TTL_MS = 30 * 60_000;
-const SESSION_MAX = 10_000;
+const SESSION_MAX = Number(process.env.EVP_SESSION_MAX ?? 10_000);
 const POSTS_PER_IP_PER_10_MIN = Number(process.env.EVP_POSTS_PER_IP_PER_10_MIN ?? 30);
+const FORMS_PER_IP_PER_10_MIN = Number(process.env.EVP_FORMS_PER_IP_PER_10_MIN ?? 60);
 const MAX_EVT_IN_FLIGHT = 8;
 const EVT_DEADLINE_MS = 10_000;
 
 const store = new CodeStore({ secret: process.env.CODE_SECRET ?? randomBytes(32).toString("hex") });
 const sessions = new Map(); // sid -> session, oldest first
 const postsByIp = new Map(); // ip -> [timestamps]
+const formsByIp = new Map(); // ip -> [timestamps]
 let evtInFlight = 0;
 mkdirSync("results", { recursive: true });
 let logBytes = existsSync(LOG) ? statSync(LOG).size : 0;
@@ -93,30 +95,33 @@ function findSession(req) {
   return s;
 }
 
-// Sessions are created only when the sign-up form is rendered, and the map is
-// bounded: expired entries go first, then the oldest.
+// Sessions are created only when the sign-up form is rendered, rate limited
+// per IP, and bounded: expired entries are dropped, but a live session is
+// never evicted to make room, so one client cannot log everyone else out.
 function newSession(res) {
   const now = Date.now();
   for (const [id, s] of sessions) {
-    if (sessions.size < SESSION_MAX && now - s.createdAt <= SESSION_TTL_MS) break;
+    if (now - s.createdAt <= SESSION_TTL_MS) break; // oldest first: the rest are newer
     sessions.delete(id);
   }
+  if (sessions.size >= SESSION_MAX) return null;
   const s = { id: randomUUID(), createdAt: now };
   sessions.set(s.id, s);
   res.setHeader("set-cookie", `sid=${s.id}; HttpOnly; SameSite=Lax; Path=/${APP_ORIGIN.startsWith("https:") ? "; Secure" : ""}`);
   return s;
 }
 
-function allowPost(ip) {
+function allow(map, ip, limit) {
   const since = Date.now() - 10 * 60_000;
-  const list = (postsByIp.get(ip) ?? []).filter((t) => t > since);
-  if (list.length >= POSTS_PER_IP_PER_10_MIN) return false;
+  const list = (map.get(ip) ?? []).filter((t) => t > since);
+  if (list.length >= limit) return false;
   list.push(Date.now());
-  postsByIp.delete(ip);
-  postsByIp.set(ip, list);
-  if (postsByIp.size > 50_000) postsByIp.delete(postsByIp.keys().next().value);
+  map.delete(ip);
+  map.set(ip, list);
+  if (map.size > 50_000) map.delete(map.keys().next().value);
   return true;
 }
+const allowPost = (ip) => allow(postsByIp, ip, POSTS_PER_IP_PER_10_MIN);
 
 const validEmail = (e) => e.length <= 254 && /^[^\s@<>"]{1,64}@[a-z0-9.-]+\.[a-z]{2,}$/i.test(e);
 
@@ -206,7 +211,15 @@ const server = createServer(async (req, res) => {
   try {
     res.setHeader("content-type", "text/html; charset=utf-8");
     res.setHeader("content-security-policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'");
-    if (req.method === "GET" && req.url === "/") return res.end(startForm(findSession(req) ?? newSession(res)));
+    if (req.method === "GET" && req.url === "/") {
+      let s = findSession(req);
+      if (!s) {
+        if (!allow(formsByIp, req.socket.remoteAddress, FORMS_PER_IP_PER_10_MIN)) return fail(res, 429, "Too many requests. Try again in a few minutes.");
+        s = newSession(res);
+        if (!s) return fail(res, 503, "Too many sign-ups in progress. Try again in a few minutes.");
+      }
+      return res.end(startForm(s));
+    }
 
     if (req.method === "POST" && (req.url === "/start" || req.url === "/verify")) {
       // Checks that cost nothing come before any work: same-origin form post,

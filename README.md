@@ -54,16 +54,16 @@ node scripts/07-replay-real-token.js
 
 - `src/evt.js` does not trust the token's `iss` until the `_email-verification` TXT record of the email's domain names it. That record belongs to whoever owns the domain, so `src/safe-fetch.js` only contacts https hostnames on the default port (no IP literals, no credentials), checks every resolved address at connect time (IPv4 blocklist; IPv6 only from global unicast, minus the ranges that embed an IPv4 address), follows no redirects, and caps the total time, the idle time and the size. `jwks_uri` must be on the issuer's origin, except for Gmail's documented key host. Keys are cached for 10 minutes. `EVP_ALLOWED_ISSUERS` restricts issuers to a list. An `AbortSignal` stops DNS and HTTP work when the caller gives up.
 - `verifyEvt()` requires a nonce, an audience that is a bare origin, `typ: evt+jwt`, and passes `keyBindingNonce` and `expectedKeyBindingAudience` to `@sd-jwt/core`, then fails closed if no key binding was verified.
-- `server.js` creates sessions only when it renders the form, refuses cross-site posts by `Origin`, validates the email, applies a per-IP request budget and a cap of 8 concurrent verifications (released only when the verification itself ends) before any token work, and bounds every in-memory store. It is meant to run directly, not behind a proxy, because its per-IP limits use the socket address.
+- `server.js` creates sessions only when it renders the form (rate limited per IP; at capacity it refuses new sessions rather than evicting live ones), refuses cross-site posts by `Origin`, validates the email, applies a per-IP request budget and a cap of 8 concurrent verifications (released only when the verification itself ends) before any token work, and bounds every in-memory store. It is meant to run directly, not behind a proxy, because its per-IP limits use the socket address.
 - The demo log rotates through five files and rate-limits the events an unverified client can trigger. In production, send these events to an append-only log sink instead of local files.
 
 ## Results (28 and 29 November 2026)
 
-Lab results, labelled by the commit that produced them (`git_commit` in each file). Mail: commit `e033d94`, one message per variant and provider, Amazon SES on the sending and the receiving side. Browser, replay and WebOTP: commit `3de32b6`, Chrome for Testing 159.0.8154.6 from Playwright 1.65.1.
+Lab results, labelled by the commit that produced them (`git_commit` in each JSON report; `server-log.jsonl` and `sd-jwt-versions.txt` come from the 3de32b6 browser session). Later commits changed only the demo server's request limits, not the verifier or the scripts' output. Mail: commit `e033d94`, one message per variant and provider, Amazon SES on the sending and the receiving side. Browser, replay and WebOTP: commit `3de32b6`, Chrome for Testing 159.0.8154.6 from Playwright 1.65.1.
 
 | Check | Result |
 | --- | --- |
-| `OTP-Token` value, SMTPfast and Resend, 4 variants each that carry it | Identical after unfolding and trimming in all 7 messages that arrived with it; none was folded in transit. Resend delivered the name as `Otp-Token` |
+| `OTP-Token` value, SMTPfast and Resend, 4 variants each that carry it | 10 sends, 9 delivered: 7 carrying the header and 2 controls. Values identical after unfolding and trimming in all 7. Resend folded the two lines over 78 characters at the `;` and delivered the name as `Otp-Token`; SMTPfast did neither |
 | Two fields (`OTP-Token` and `otp-token` keys) | SMTPfast delivered both, and the draft's parser rejects that message. Resend accepted the send (HTTP 200) but the message had not arrived 10 minutes later |
 | Control message without the header | No `OTP-Token` added on either path |
 | DKIM `h=` lists (customer domain and amazonses.com, both providers) | None includes `OTP-Token` |
