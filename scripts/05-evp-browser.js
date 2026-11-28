@@ -11,9 +11,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
-import { codeHash } from "../src/run-stamp.js";
+import { stamp } from "../src/run-stamp.js";
 
 const MODE = process.env.EVP_MODE ?? "flag-local";
+const LABEL = process.env.RUN_LABEL ?? "run";
 const CHANNEL = process.env.CHROME_CHANNEL || undefined; // e.g. "chrome" for Google Chrome stable
 const HEADLESS = process.env.HEADLESS !== "0";
 const APP_ORIGIN = process.env.APP_ORIGIN ?? "http://localhost:8787";
@@ -22,7 +23,8 @@ const TARGET = MODE === "ot-demo" ? "https://rowan.fyi/made/email-verification/"
 const EMAIL = "demo@rowan.fyi";
 const args = MODE === "flag-local" ? ["--enable-features=EmailVerificationProtocol"] : [];
 
-const out = { mode: MODE, channel: CHANNEL ?? "playwright-chromium", headless: HEADLESS, args, target: TARGET, code_sha: codeHash(), steps: [] };
+const NAME = `results/evp-${MODE}-${LABEL}`;
+const out = { mode: MODE, label: LABEL, synthetic_click: process.env.EVP_CLICK ?? null, channel: CHANNEL ?? "playwright-chromium", headless: HEADLESS, args, target: TARGET, ...stamp(), steps: [] };
 const step = (name, data = {}) => {
   out.steps.push({ at: new Date().toISOString(), name, ...data });
   console.log(name, JSON.stringify(data));
@@ -91,6 +93,7 @@ const features = await page.evaluate(() => ({
   identity_credential: typeof window.IdentityCredential,
   otp_credential: "OTPCredential" in window,
   hidden_token_inputs: document.querySelectorAll('input[autocomplete="email-verification-token"]').length,
+  origin_trial_meta_tags: document.querySelectorAll('meta[http-equiv="origin-trial" i]').length,
 }));
 step("verifier_page", features);
 await page.fill("#email", EMAIL);
@@ -98,16 +101,19 @@ await page.keyboard.press("Tab");
 await page.waitForTimeout(4000);
 // EVP_CLICK="x,y": answer Chrome's first-use prompt ("Verify this email
 // automatically?") with a real X11 click on its Verify button.
+step("screen_after_typing", { screen: screenGrab(`${NAME}-screen.png`) });
 if (process.env.EVP_CLICK && !HEADLESS) {
-  step("prompt_before_click", { screen: screenGrab(`results/evp-${MODE}-screen-prompt.png`) });
+  // A synthetic XTEST click at fixed screen coordinates, taken from the
+  // screenshot above. It stands in for a person clicking "Verify".
   const [x, y] = process.env.EVP_CLICK.split(",");
-  step("x11_click", { out: execFileSync(process.env.PYTHON ?? "python3", ["scripts/x11-click.py", x, y]).toString().trim() });
+  step("synthetic_x11_click", { out: execFileSync(process.env.PYTHON ?? "python3", ["scripts/x11-click.py", x, y]).toString().trim() });
 }
 await page.waitForTimeout(4000);
-step("after_blur", {
-  screen: screenGrab(`results/evp-${MODE}-screen-after-blur.png`),
+step("before_submit", {
   issuer_requests_so_far: issuerRequests.length,
-  token_value_length: await page.evaluate(() => document.querySelector('input[autocomplete="email-verification-token"]')?.value.length ?? -1),
+  // Chrome fills the hidden field during submission, so this is 0 even when
+  // a token is sent; what the server received is in its log.
+  hidden_field_length_before_submit: await page.evaluate(() => document.querySelector('input[autocomplete="email-verification-token"]')?.value.length ?? -1),
 });
 
 // 3. Submit and read the result.
@@ -119,8 +125,8 @@ const resultText = (await page.locator("body").innerText()).replace(/\s+/g, " ")
 step("result", { text: resultText });
 
 mkdirSync("results", { recursive: true });
-const name = `results/evp-${MODE}-${out.channel}`;
-await page.screenshot({ path: `${name}.png`, fullPage: true });
+const name = NAME;
+await page.screenshot({ path: `${name}-page.png`, fullPage: true });
 out.issuer_requests = issuerRequests;
 out.issuer_responses = issuerResponses;
 out.fedcm_dialogs = dialogs;

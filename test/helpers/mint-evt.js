@@ -17,11 +17,12 @@ export async function mintToken({
   iat = Math.floor(Date.now() / 1000),
   emailVerified = true,
   kbSignerKey, // sign the KB-JWT with a different key than cnf names
+  typ = "evt+jwt",
 }) {
   const browser = await generateKeyPair("Ed25519", { extractable: true });
   const cnfJwk = await exportJWK(browser.publicKey);
   const evtJwt = await new SignJWT({ cnf: { jwk: cnfJwk }, email, email_verified: emailVerified })
-    .setProtectedHeader({ alg: "Ed25519", typ: "evt+jwt" }) // no kid, like Gmail
+    .setProtectedHeader({ alg: "Ed25519", typ }) // no kid, like Gmail
     .setIssuer(issuer.iss)
     .setIssuedAt(iat)
     .setExpirationTime(iat + 300)

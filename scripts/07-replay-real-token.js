@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { decodeSdJwtSync } from "@sd-jwt/core";
 import { hasher, verifyEvt } from "../src/evt.js";
-import { codeHash } from "../src/run-stamp.js";
+import { stamp } from "../src/run-stamp.js";
 import { chromeDocsSnippet } from "../test/helpers/chrome-docs-snippet.js";
 
 const cap = JSON.parse(readFileSync("results/raw/evt-capture.json", "utf8"));
@@ -45,7 +45,7 @@ for (const c of cases) {
 
 const kb = decoded.kbJwt.payload;
 const out = {
-  code_sha: codeHash(),
+  ...stamp(),
   token: { length: cap.token.length, iss: decoded.jwt.payload.iss, evt_alg: decoded.jwt.header.alg, kb_alg: decoded.kbJwt.header.alg, kb_aud: kb.aud, evt_kid: decoded.jwt.header.kid ?? null, disclosures: decoded.disclosures?.length ?? 0 },
   rows,
 };

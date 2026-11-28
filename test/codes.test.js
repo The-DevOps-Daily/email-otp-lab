@@ -79,3 +79,13 @@ test("refuses an origin the OTP-Token draft would reject", () => {
   const { s } = store();
   assert.throws(() => s.issue({ email: "a@example.com", origin: "http://example.com" }));
 });
+
+test("a refused request allocates no per-address state, and prune empties old windows", () => {
+  const { s, advance } = store({ maxSendsPerIpPerHour: 2 });
+  for (let i = 0; i < 2; i++) assert.equal(s.issue({ email: `u${i}@example.com`, origin: ORIGIN, ip: "203.0.113.9" }).ok, true);
+  for (let i = 2; i < 500; i++) assert.equal(s.issue({ email: `u${i}@example.com`, origin: ORIGIN, ip: "203.0.113.9" }).reason, "ip_rate");
+  assert.equal(s.sendsByEmail.size, 2);
+  advance(2 * 60 * 60_000);
+  s.prune();
+  assert.deepEqual([s.challenges.size, s.sendsByEmail.size, s.sendsByIp.size], [0, 0, 0]);
+});

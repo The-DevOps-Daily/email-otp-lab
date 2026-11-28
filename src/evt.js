@@ -2,7 +2,7 @@
 // API origin trial: <Issuer-signed EVT>~<Disclosures...>~<KB-JWT>.
 // Steps follow https://developer.chrome.com/docs/identity/email-verification/verifier
 import { createHash } from "node:crypto";
-import { resolveTxt as dnsResolveTxt } from "node:dns/promises";
+import { Resolver } from "node:dns/promises";
 import { SDJwtInstance, decodeSdJwtSync } from "@sd-jwt/core";
 import { compactVerify, importJWK } from "jose";
 import { issuerProblem, safeFetchJson } from "./safe-fetch.js";
@@ -15,7 +15,20 @@ export const hasher = (data, alg = "sha-256") =>
     .digest();
 
 const JWKS_TTL_MS = 10 * 60_000;
-const defaultJwksCache = new Map(); // jwks_uri -> { at, jwks }
+const JWKS_CACHE_MAX = 100;
+const defaultJwksCache = new Map(); // jwks_uri -> { at, jwks }, oldest first
+
+// DNS answers bounded in time, like the HTTP fetches.
+const resolver = new Resolver({ timeout: 3000, tries: 2 });
+const dnsResolveTxt = (name) => resolver.resolveTxt(name);
+
+// Issuers whose documented jwks_uri is on another origin. Chrome's verifier
+// guide gives Gmail's: issuer https://accounts.google.com, keys at
+// https://verifiablecredentials-pa.googleapis.com/.well-known/vc-public-jwks.
+// Any other issuer must serve its keys from its own origin.
+export const TRUSTED_JWKS_ORIGINS = Object.freeze({
+  "https://accounts.google.com": ["https://verifiablecredentials-pa.googleapis.com"],
+});
 
 async function verifyWithAnyKey(token, keys, alg) {
   for (const jwk of keys) {
@@ -50,10 +63,19 @@ export async function verifyEvt({
   resolveTxt = dnsResolveTxt,
   fetchJson = safeFetchJson,
   allowedIssuers, // optional list of issuer origins, e.g. ["https://accounts.google.com"]
+  jwksOrigins = TRUSTED_JWKS_ORIGINS,
   jwksCache = defaultJwksCache,
 }) {
   if (!token) throw new EvtError("parse", "empty token field, fall back to sending a code");
   if (!nonce) throw new EvtError("parse", "no session nonce");
+  // Without an audience the library would skip the audience comparison.
+  let canonicalAudience;
+  try {
+    canonicalAudience = new URL(audience).origin;
+  } catch {
+    canonicalAudience = null;
+  }
+  if (!audience || canonicalAudience !== audience) throw new EvtError("parse", "audience must be this site's origin");
 
   // 1. Parse with an SD-JWT library, not by splitting on "~".
   let decoded;
@@ -66,6 +88,7 @@ export async function verifyEvt({
   const evt = decoded.jwt?.payload ?? {};
   const kbHeader = decoded.kbJwt?.header ?? {};
   if (!decoded.kbJwt) throw new EvtError("parse", "no key binding JWT");
+  if (evtHeader.typ !== "evt+jwt") throw new EvtError("parse", `EVT typ is ${evtHeader.typ}, expected evt+jwt`);
   if (!ALLOWED_ALGS.includes(evtHeader.alg) || !ALLOWED_ALGS.includes(kbHeader.alg)) {
     throw new EvtError("parse", `unsupported alg ${evtHeader.alg}/${kbHeader.alg}`);
   }
@@ -113,8 +136,9 @@ export async function verifyEvt({
   } catch {
     throw new EvtError("issuer", "jwks_uri is not a URL");
   }
-  if (jwksUrl.protocol !== "https:" || jwksUrl.origin !== issuer) {
-    throw new EvtError("issuer", `jwks_uri must be https on ${issuer}, got ${jwksUrl.origin}`);
+  const jwksAllowed = [issuer, ...(jwksOrigins[issuer] ?? [])];
+  if (jwksUrl.protocol !== "https:" || !jwksAllowed.includes(jwksUrl.origin)) {
+    throw new EvtError("issuer", `jwks_uri must be https on ${jwksAllowed.join(" or ")}, got ${jwksUrl.origin}`);
   }
   let jwks = jwksCache.get(jwksUrl.href)?.at > now() - JWKS_TTL_MS ? jwksCache.get(jwksUrl.href).jwks : null;
   if (!jwks) {
@@ -124,7 +148,9 @@ export async function verifyEvt({
       throw new EvtError("issuer", err.message);
     }
     if (!Array.isArray(jwks?.keys)) throw new EvtError("issuer", "JWKS has no keys array");
+    jwksCache.delete(jwksUrl.href);
     jwksCache.set(jwksUrl.href, { at: now(), jwks });
+    while (jwksCache.size > JWKS_CACHE_MAX) jwksCache.delete(jwksCache.keys().next().value);
   }
   const keys = evtHeader.kid ? jwks.keys.filter((k) => k.kid === evtHeader.kid) : jwks.keys;
 

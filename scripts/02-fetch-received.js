@@ -3,7 +3,7 @@
 // (gitignored) and results/received.json.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { download, getReceived, listReceived } from "../src/providers.js";
-import { codeHash } from "../src/run-stamp.js";
+import { stamp } from "../src/run-stamp.js";
 
 const sends = JSON.parse(readFileSync("results/sends.json", "utf8"));
 const wanted = new Map(sends.sends.filter((s) => s.http_status < 300).map((s) => [s.variant, s]));
@@ -40,6 +40,6 @@ while (found.size < wanted.size && Date.now() < deadline) {
 const missing = [...wanted.keys()].filter((v) => ![...found.values()].some((f) => f.variant === v));
 writeFileSync(
   "results/received.json",
-  JSON.stringify({ run_id: sends.run_id, code_sha: codeHash(), received: [...found.values()], missing }, null, 2) + "\n",
+  JSON.stringify({ run_id: sends.run_id, ...stamp(), received: [...found.values()], missing }, null, 2) + "\n",
 );
 console.log(`received ${found.size}/${wanted.size}${missing.length ? `, missing: ${missing.join(", ")}` : ""}`);

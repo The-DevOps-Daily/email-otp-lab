@@ -1,6 +1,11 @@
 // Demo sign-up flow: try the Chrome Email Verification API first, fall back to
 // an emailed code. Run: node --env-file=.env server.js
 // Without SMTPFAST_API_KEY the code is printed to the console instead of sent.
+//
+// Run it directly, not behind a reverse proxy: the per-IP limits use the
+// socket address, and behind a proxy every client would share one limit.
+// If you add a proxy, read the client IP only from a header that your own
+// proxy sets, and only on connections that come from that proxy.
 import { createServer } from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
@@ -16,12 +21,27 @@ const OT_TOKEN = process.env.ORIGIN_TRIAL_TOKEN ?? "";
 // means any issuer that DNS names and that passes the public-address checks.
 const ALLOWED_ISSUERS = process.env.EVP_ALLOWED_ISSUERS ? process.env.EVP_ALLOWED_ISSUERS.split(",").map((s) => s.trim()) : undefined;
 const LOG = process.env.EVP_LOG ?? "results/server-log.jsonl";
+const LOG_MAX_BYTES = 5 * 1024 * 1024;
+const SESSION_TTL_MS = 30 * 60_000;
+const SESSION_MAX = 10_000;
+const POSTS_PER_IP_PER_10_MIN = 30;
+const MAX_EVT_IN_FLIGHT = 8;
+const EVT_DEADLINE_MS = 10_000;
+
 const store = new CodeStore({ secret: process.env.CODE_SECRET ?? randomBytes(32).toString("hex") });
-const sessions = new Map(); // sid -> { nonce, email }
+const sessions = new Map(); // sid -> session, oldest first
+const postsByIp = new Map(); // ip -> [timestamps]
+let evtInFlight = 0;
+let logBytes = 0;
 mkdirSync("results", { recursive: true });
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const log = (event) => appendFileSync(LOG, JSON.stringify({ at: new Date().toISOString(), ...event }) + "\n");
+function log(event) {
+  const line = JSON.stringify({ at: new Date().toISOString(), ...event }) + "\n";
+  if (logBytes + line.length > LOG_MAX_BYTES) return; // bounded: stop logging, keep serving
+  logBytes += line.length;
+  appendFileSync(LOG, line);
+}
 
 function page(body) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -33,21 +53,45 @@ input,button{font:inherit;padding:.5rem;margin:.25rem 0;width:100%;box-sizing:bo
 </head><body>${body}</body></html>`;
 }
 
-function session(req, res) {
+function findSession(req) {
   const sid = /(?:^|;\s*)sid=([\w-]+)/.exec(req.headers.cookie ?? "")?.[1];
-  if (sid && sessions.has(sid)) return sessions.get(sid);
-  const id = randomUUID();
-  const s = { id };
-  sessions.set(id, s);
-  res.setHeader("set-cookie", `sid=${id}; HttpOnly; SameSite=Lax; Path=/${APP_ORIGIN.startsWith("https:") ? "; Secure" : ""}`);
+  const s = sid && sessions.get(sid);
+  if (!s || Date.now() - s.createdAt > SESSION_TTL_MS) return null;
   return s;
 }
+
+// Sessions are created only when the sign-up form is rendered, and the map is
+// bounded: expired entries go first, then the oldest.
+function newSession(res) {
+  const now = Date.now();
+  for (const [id, s] of sessions) {
+    if (sessions.size < SESSION_MAX && now - s.createdAt <= SESSION_TTL_MS) break;
+    sessions.delete(id);
+  }
+  const s = { id: randomUUID(), createdAt: now };
+  sessions.set(s.id, s);
+  res.setHeader("set-cookie", `sid=${s.id}; HttpOnly; SameSite=Lax; Path=/${APP_ORIGIN.startsWith("https:") ? "; Secure" : ""}`);
+  return s;
+}
+
+function allowPost(ip) {
+  const since = Date.now() - 10 * 60_000;
+  const list = (postsByIp.get(ip) ?? []).filter((t) => t > since);
+  if (list.length >= POSTS_PER_IP_PER_10_MIN) return false;
+  list.push(Date.now());
+  postsByIp.delete(ip);
+  postsByIp.set(ip, list);
+  if (postsByIp.size > 50_000) postsByIp.delete(postsByIp.keys().next().value);
+  return true;
+}
+
+const validEmail = (e) => e.length <= 254 && /^[^\s@<>"]{1,64}@[a-z0-9.-]+\.[a-z]{2,}$/i.test(e);
 
 async function readForm(req) {
   let body = "";
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > 64_000) throw new Error("body too large");
+    if (body.length > 16_000) throw new Error("body too large");
   }
   return Object.fromEntries(new URLSearchParams(body));
 }
@@ -65,7 +109,7 @@ function startForm(s) {
 
 function codeForm(email, note = "") {
   return page(`<h1>Check your email</h1>
-<p>We sent a 6-digit code to ${esc(email)}. ${esc(note)}</p>
+<p>If ${esc(email)} can receive mail, a 6-digit code is on its way. ${esc(note)}</p>
 <form method="post" action="/verify">
   <label for="code">Verification code</label>
   <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
@@ -86,67 +130,104 @@ if ("OTPCredential" in window) {
 </script>`);
 }
 
+// Both paths end here, so a session is marked verified the same way.
+function complete(res, s, email, how) {
+  s.verified = email;
+  s.nonce = undefined;
+  s.email = undefined;
+  return res.end(page(`<h1>Verified</h1><p>${esc(email)} is verified (${esc(how)}).</p>`));
+}
+
+function fail(res, status, message) {
+  res.statusCode = status;
+  return res.end(page(`<p>${esc(message)}</p>`));
+}
+
+async function tryEvt(form, email, nonce) {
+  if (evtInFlight >= MAX_EVT_IN_FLIGHT) throw Object.assign(new Error("busy, falling back to a code"), { step: "busy" });
+  evtInFlight += 1;
+  let timer;
+  try {
+    return await Promise.race([
+      verifyEvt({ token: form.token, email, nonce, audience: APP_ORIGIN, allowedIssuers: ALLOWED_ISSUERS }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error("verification took too long"), { step: "deadline" })), EVT_DEADLINE_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    evtInFlight -= 1;
+  }
+}
+
 const server = createServer(async (req, res) => {
   try {
-    const s = session(req, res);
     res.setHeader("content-type", "text/html; charset=utf-8");
     res.setHeader("content-security-policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'");
-    if (req.method === "GET" && req.url === "/") return res.end(startForm(s));
+    if (req.method === "GET" && req.url === "/") return res.end(startForm(findSession(req) ?? newSession(res)));
 
-    if (req.method === "POST" && req.url === "/start") {
+    if (req.method === "POST" && (req.url === "/start" || req.url === "/verify")) {
+      // Checks that cost nothing come before any work: same-origin form post,
+      // an existing session, and a per-IP request budget.
+      if (req.headers.origin !== APP_ORIGIN) return fail(res, 403, "Cross-site form posts are not accepted.");
+      const s = findSession(req);
+      if (!s) return fail(res, 403, "Your session expired. Reload the sign-up page.");
+      if (!allowPost(req.socket.remoteAddress)) return fail(res, 429, "Too many requests. Try again in a few minutes.");
       const form = await readForm(req);
-      const email = String(form.email ?? "").trim();
-      const nonce = s.nonce;
-      s.nonce = undefined; // a nonce is good for one submission
-      if (form.token) {
-        try {
-          const ok = await verifyEvt({ token: form.token, email, nonce, audience: APP_ORIGIN, allowedIssuers: ALLOWED_ISSUERS });
-          log({ event: "evt_verified", email: ok.email, iss: ok.iss, token_length: form.token.length });
-          if (process.env.EVP_CAPTURE === "1") {
-            // Lab only: keep the token so scripts/07 can replay it elsewhere.
-            mkdirSync("results/raw", { recursive: true });
-            writeFileSync("results/raw/evt-capture.json", JSON.stringify({ token: form.token, email, nonce, audience: APP_ORIGIN }));
+
+      if (req.url === "/start") {
+        const email = String(form.email ?? "").trim();
+        const nonce = s.nonce;
+        s.nonce = undefined; // a nonce is good for one submission
+        if (!nonce) return fail(res, 403, "This form was already used. Reload the sign-up page.");
+        if (!validEmail(email)) return fail(res, 400, "That does not look like an email address.");
+        if (form.token) {
+          try {
+            const ok = await tryEvt(form, email, nonce);
+            log({ event: "evt_verified", email: ok.email, iss: ok.iss, token_length: form.token.length });
+            if (process.env.EVP_CAPTURE === "1") {
+              // Lab only: keep the token so scripts/07 can replay it.
+              mkdirSync("results/raw", { recursive: true });
+              writeFileSync("results/raw/evt-capture.json", JSON.stringify({ token: form.token, email, nonce, audience: APP_ORIGIN }));
+            }
+            return complete(res, s, email, `by ${ok.iss}, no email sent`);
+          } catch (err) {
+            log({ event: "evt_rejected", step: err.step, reason: String(err.message).slice(0, 200), token_length: form.token.length });
           }
-          s.verified = email;
-          return res.end(page(`<h1>Verified</h1><p>${esc(email)} was verified by ${esc(ok.iss)}. No email was sent.</p>`));
-        } catch (err) {
-          log({ event: "evt_rejected", email, step: err.step, reason: err.message, token_length: form.token.length });
+        } else {
+          log({ event: "evt_absent", email });
         }
-      } else {
-        log({ event: "evt_absent", email });
+        // Fall back to a code. The origin is ours, never taken from the request.
+        const issued = store.issue({ email, origin: APP_ORIGIN, ip: req.socket.remoteAddress });
+        if (!issued.ok) {
+          res.setHeader("retry-after", Math.ceil(issued.retryAfterMs / 1000));
+          return fail(res, 429, `Too many codes requested (${issued.reason}). Try again later.`);
+        }
+        s.email = email;
+        const msg = buildVerificationEmail({ code: issued.code, origin: APP_ORIGIN, siteName: "OTP Lab" });
+        if (process.env.SMTPFAST_API_KEY && process.env.OTP_LAB_FROM) {
+          const r = await sendSmtpfast({ from: process.env.OTP_LAB_FROM, to: email, ...msg });
+          // 2xx means the API accepted the message, not that it was delivered.
+          log({ event: r.status < 300 ? "code_accepted_by_api" : "code_send_failed", email, status: r.status });
+          if (r.status >= 300) return fail(res, 502, "We could not send a code right now. Try again in a minute.");
+        } else {
+          log({ event: "code_issued_dev_console", email });
+          console.log(`[dev] code for ${email}: ${issued.code}  header: OTP-Token: ${msg.headers["OTP-Token"]}`);
+        }
+        return res.end(codeForm(email));
       }
-      // Fall back to a code. The origin is ours, never taken from the request.
-      const issued = store.issue({ email, origin: APP_ORIGIN, ip: req.socket.remoteAddress });
-      if (!issued.ok) {
-        res.statusCode = 429;
-        res.setHeader("retry-after", Math.ceil(issued.retryAfterMs / 1000));
-        return res.end(page(`<p>Too many codes requested (${issued.reason}). Try again later.</p>`));
-      }
-      s.email = email;
-      const msg = buildVerificationEmail({ code: issued.code, origin: APP_ORIGIN, siteName: "OTP Lab" });
-      if (process.env.SMTPFAST_API_KEY && process.env.OTP_LAB_FROM) {
-        const r = await sendSmtpfast({ from: process.env.OTP_LAB_FROM, to: email, ...msg });
-        log({ event: "code_sent", email, status: r.status });
-      } else {
-        console.log(`[dev] code for ${email}: ${issued.code}  header: OTP-Token: ${msg.headers["OTP-Token"]}`);
-      }
-      return res.end(codeForm(email));
-    }
 
-    if (req.method === "POST" && req.url === "/verify") {
-      const form = await readForm(req);
-      // The browser's Origin header says which site submitted the form.
-      const r = store.verify({ email: s.email ?? "", origin: req.headers.origin ?? "", code: form.code });
+      // /verify
+      if (!s.email) return fail(res, 400, "Start from the sign-up page.");
+      const r = store.verify({ email: s.email, origin: req.headers.origin, code: form.code });
       log({ event: "code_checked", email: s.email, ok: r.ok, reason: r.reason });
-      if (r.ok) return res.end(page(`<h1>Verified</h1><p>${esc(s.email)} is verified.</p>`));
+      if (r.ok) return complete(res, s, s.email, "by emailed code");
       res.statusCode = 400;
-      return res.end(codeForm(s.email ?? "", `That did not work (${r.reason}).`));
+      return res.end(codeForm(s.email, `That did not work (${r.reason}).`));
     }
-    res.statusCode = 404;
-    res.end(page("<p>Not found</p>"));
+    return fail(res, 404, "Not found");
   } catch (err) {
-    res.statusCode = 500;
-    res.end(page(`<p>Error: ${esc(err.message)}</p>`));
+    return fail(res, 500, "Something went wrong.");
   }
 });
 

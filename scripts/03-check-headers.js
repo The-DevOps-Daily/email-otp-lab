@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dkimResults, inspect } from "../src/inspect.js";
 import { unfold } from "../src/otp-token.js";
-import { codeHash, requireSameRun } from "../src/run-stamp.js";
+import { requireSameRun, stamp } from "../src/run-stamp.js";
 
 const sends = JSON.parse(readFileSync("results/sends.json", "utf8"));
 const received = JSON.parse(readFileSync("results/received.json", "utf8"));
@@ -42,7 +42,7 @@ for (const s of sends.sends) {
 
 writeFileSync(
   "results/header-report.json",
-  JSON.stringify({ run_id: sends.run_id, code_sha: codeHash(), checked_at: new Date().toISOString(), rows }, null, 2) + "\n",
+  JSON.stringify({ run_id: sends.run_id, ...stamp(), checked_at: new Date().toISOString(), rows }, null, 2) + "\n",
 );
 for (const row of rows) {
   if (!row.arrived) {

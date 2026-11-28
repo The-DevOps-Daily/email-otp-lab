@@ -1,0 +1,66 @@
+// Smoke test of the demo server's request checks (dev mode, no keys).
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const port = 20000 + (process.pid % 20000);
+const origin = `http://localhost:${port}`;
+let child, dir;
+
+before(async () => {
+  dir = mkdtempSync(join(tmpdir(), "otp-lab-server-"));
+  child = spawn(process.execPath, ["server.js"], {
+    env: { ...process.env, PORT: String(port), APP_ORIGIN: origin, EVP_LOG: join(dir, "log.jsonl"), SMTPFAST_API_KEY: "" },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  await new Promise((resolve) => child.stdout.once("data", resolve));
+});
+after(() => {
+  child.kill();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function form(path, body, { cookie, from = origin } = {}) {
+  return fetch(`${origin}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", ...(from ? { origin: from } : {}), ...(cookie ? { cookie } : {}) },
+    body: new URLSearchParams(body),
+  });
+}
+async function newSession() {
+  const res = await fetch(`${origin}/`);
+  return res.headers.get("set-cookie").split(";")[0];
+}
+
+test("404s do not create sessions", async () => {
+  const res = await fetch(`${origin}/nope`);
+  assert.equal(res.status, 404);
+  assert.equal(res.headers.get("set-cookie"), null);
+});
+
+test("cross-site and session-less posts are refused before any work", async () => {
+  const cookie = await newSession();
+  assert.equal((await form("/start", { email: "a@example.com" }, { cookie, from: "https://evil.example" })).status, 403);
+  assert.equal((await form("/start", { email: "a@example.com" }, { cookie, from: null })).status, 403);
+  assert.equal((await form("/start", { email: "a@example.com" })).status, 403);
+});
+
+test("email is validated on the server, and a form nonce works once", async () => {
+  let cookie = await newSession();
+  assert.equal((await form("/start", { email: "not-an-email" }, { cookie })).status, 400);
+  cookie = await newSession();
+  const ok = await form("/start", { email: "a@example.com" }, { cookie });
+  assert.equal(ok.status, 200);
+  assert.match(await ok.text(), /autocomplete="one-time-code"/);
+  assert.equal((await form("/start", { email: "a@example.com" }, { cookie })).status, 403);
+});
+
+test("a bad token falls back to a code instead of verifying", async () => {
+  const cookie = await newSession();
+  const res = await form("/start", { email: "b@example.com", token: "not.a.token~x" }, { cookie });
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /6-digit code/);
+});

@@ -28,6 +28,7 @@ export class CodeStore {
     this.challenges = new Map(); // email -> { digest, origin, expiresAt, attempts }
     this.sendsByEmail = new Map(); // email -> [timestamps]
     this.sendsByIp = new Map(); // ip -> [timestamps]
+    this.issuesSincePrune = 0;
   }
 
   #digest(email, origin, code) {
@@ -35,11 +36,28 @@ export class CodeStore {
     return createHmac("sha256", this.secret).update(`${origin}\n${email}\n${code}`).digest();
   }
 
+  // Read a sliding window without allocating an entry for a new key.
   #recent(map, key, windowMs) {
     const since = this.now() - windowMs;
     const list = (map.get(key) ?? []).filter((t) => t > since);
-    map.set(key, list);
+    if (list.length) map.set(key, list);
+    else map.delete(key);
     return list;
+  }
+
+  #record(map, key, t) {
+    const list = map.get(key) ?? [];
+    list.push(t);
+    map.set(key, list);
+  }
+
+  /** Drop expired challenges and empty rate-limit windows. Called on issue. */
+  prune() {
+    const now = this.now();
+    for (const [k, c] of this.challenges) if (c.expiresAt <= now) this.challenges.delete(k);
+    for (const map of [this.sendsByEmail, this.sendsByIp]) {
+      for (const k of map.keys()) this.#recent(map, k, HOUR);
+    }
   }
 
   /** Issue a new code. A new code replaces any earlier one for the address. */
@@ -50,6 +68,16 @@ export class CodeStore {
     const now = this.now();
     const o = this.options;
 
+    if (++this.issuesSincePrune >= 1000) {
+      this.issuesSincePrune = 0;
+      this.prune();
+    }
+    // The per-IP limit is checked first, so a flood of new addresses from
+    // one client is refused before any per-address state is created.
+    const byIp = this.#recent(this.sendsByIp, ip, HOUR);
+    if (byIp.length >= o.maxSendsPerIpPerHour) {
+      return { ok: false, reason: "ip_rate", retryAfterMs: byIp[0] + HOUR - now };
+    }
     const byEmail = this.#recent(this.sendsByEmail, key, HOUR);
     const last = byEmail.at(-1);
     if (last !== undefined && now - last < o.resendCooldownMs) {
@@ -58,16 +86,11 @@ export class CodeStore {
     if (byEmail.length >= o.maxSendsPerEmailPerHour) {
       return { ok: false, reason: "email_rate", retryAfterMs: byEmail[0] + HOUR - now };
     }
-    const byIp = this.#recent(this.sendsByIp, ip, HOUR);
-    if (byIp.length >= o.maxSendsPerIpPerHour) {
-      return { ok: false, reason: "ip_rate", retryAfterMs: byIp[0] + HOUR - now };
-    }
-
     const code = String(randomInt(0, 10 ** o.digits)).padStart(o.digits, "0");
     const expiresAt = now + o.ttlMs;
     this.challenges.set(key, { digest: this.#digest(key, origin, code), origin, expiresAt, attempts: 0 });
-    byEmail.push(now);
-    byIp.push(now);
+    this.#record(this.sendsByEmail, key, now);
+    this.#record(this.sendsByIp, ip, now);
     return { ok: true, code, origin, expiresAt };
   }
 

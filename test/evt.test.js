@@ -155,3 +155,22 @@ test("JWKS is cached between verifications", async () => {
   }
   assert.equal(net.fetched.filter((u) => u.endsWith("/jwks")).length, 1);
 });
+
+test("Gmail's documented jwks_uri on another origin is allowed for accounts.google.com only", async () => {
+  const { TRUSTED_JWKS_ORIGINS } = await import("../src/evt.js");
+  assert.deepEqual(TRUSTED_JWKS_ORIGINS["https://accounts.google.com"], ["https://verifiablecredentials-pa.googleapis.com"]);
+  const { run } = await withNetwork({ jwksUri: "https://verifiablecredentials-pa.googleapis.com/.well-known/vc-public-jwks" });
+  await assert.rejects(run(), /jwks_uri must be https on https:\/\/issuer.test,/); // not trusted for issuer.test
+});
+
+test("audience is required and must be a bare origin", async () => {
+  const { token, net } = await setup();
+  for (const audience of [undefined, "", "https://example.com/", "example.com"]) {
+    await assert.rejects(verifyEvt({ token, email: EMAIL, nonce: NONCE, audience, ...net }), /audience must be/, String(audience));
+  }
+});
+
+test("an issuer JWT whose typ is not evt+jwt is refused", async () => {
+  const { token, net } = await setup({ typ: "JWT" });
+  await assert.rejects(verifyEvt({ token, email: EMAIL, nonce: NONCE, audience: AUD, ...net }), /expected evt\+jwt/);
+});

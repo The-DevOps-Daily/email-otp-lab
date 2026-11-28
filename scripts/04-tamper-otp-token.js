@@ -4,9 +4,10 @@
 // Writes results/tamper-report.json.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dkimResults } from "../src/inspect.js";
-import { codeHash } from "../src/run-stamp.js";
+import { requireSameRun, stamp } from "../src/run-stamp.js";
 
 const received = JSON.parse(readFileSync("results/received.json", "utf8"));
+requireSameRun([JSON.parse(readFileSync("results/sends.json", "utf8")), received]);
 const FORGED = 'OTP-Token: "000000"; origin="https://attacker.example"';
 
 function rewrite(raw, pattern, replacement) {
@@ -32,7 +33,7 @@ for (const r of received.received) {
   });
 }
 
-writeFileSync("results/tamper-report.json", JSON.stringify({ run_id: received.run_id, code_sha: codeHash(), rows }, null, 2) + "\n");
+writeFileSync("results/tamper-report.json", JSON.stringify({ run_id: received.run_id, ...stamp(), rows }, null, 2) + "\n");
 const fmt = (x) => (Array.isArray(x) ? x.map((d) => `${d.d}:${d.result}`).join(", ") : x);
 for (const row of rows) {
   console.log(`${row.variant}\n  original:          ${fmt(row.original)}\n  OTP-Token forged:  ${fmt(row.otp_token_rewritten)}\n  Subject edited:    ${fmt(row.control_subject_edited)}`);

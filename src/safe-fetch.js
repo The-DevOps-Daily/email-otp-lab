@@ -80,11 +80,21 @@ export function issuerProblem(origin) {
  */
 export function safeFetchJson(
   url,
-  { timeoutMs = 5000, maxBytes = 64 * 1024, lookup = dnsLookup, isBlocked = isBlockedAddress, ca } = {},
+  { timeoutMs = 5000, maxBytes = 64 * 1024, lookup = dnsLookup, isBlocked = isBlockedAddress, ca, testOnlyAllowPort = false } = {},
 ) {
   return new Promise((resolve, reject) => {
-    const u = new URL(url);
+    let u;
+    try {
+      u = new URL(url);
+    } catch {
+      return reject(new Error(`refusing unparsable URL ${url}`));
+    }
+    // The same rules as issuerProblem(), enforced here too so the helper is
+    // safe on its own: an IP literal would skip the lookup check below.
     if (u.protocol !== "https:") return reject(new Error(`refusing non-https URL ${url}`));
+    if (isIP(u.hostname.replace(/^\[|\]$/g, ""))) return reject(new Error(`refusing IP literal URL ${url}`));
+    if (u.port !== "" && !testOnlyAllowPort) return reject(new Error(`refusing non-default port in ${url}`));
+    if (u.username || u.password) return reject(new Error(`refusing URL with credentials`));
     const checkedLookup = (hostname, options, callback) => {
       lookup(hostname, { ...options, all: true }, (err, addresses) => {
         if (err) return callback(err);
@@ -99,11 +109,11 @@ export function safeFetchJson(
       u,
       { method: "GET", headers: { accept: "application/json" }, lookup: checkedLookup, timeout: timeoutMs, ca },
       (res) => {
-        if (res.statusCode !== 200) {
-          res.resume();
-          return reject(new Error(`GET ${url} returned ${res.statusCode}${res.headers.location ? " (redirects are not followed)" : ""}`));
-        }
         res.on("error", reject);
+        if (res.statusCode !== 200) {
+          reject(new Error(`GET ${url} returned ${res.statusCode}${res.headers.location ? " (redirects are not followed)" : ""}`));
+          return req.destroy(); // do not read the body of a rejected response
+        }
         let size = 0;
         const chunks = [];
         res.on("data", (c) => {
