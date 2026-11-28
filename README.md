@@ -2,7 +2,7 @@
 
 ```bash
 npm ci
-npm test                      # 52 offline tests, no keys needed
+npm test                      # 53 offline tests, no keys needed
 node server.js                # demo sign-up flow on http://localhost:8787 (codes print to the console)
 ```
 
@@ -20,7 +20,7 @@ Write-up: [Email verification codes: what works today and what is still a draft]
 
 1. The form carries a hidden `autocomplete="email-verification-token"` field with a per-form nonce. If Chrome fills it, `src/evt.js` verifies the token (SD-JWT parsing, DNS delegation, issuer keys, key binding to our origin and nonce) and no email is sent.
 
-   The token's `iss` is not trusted until the email domain's `_email-verification` TXT record names it, and even then the host belongs to whoever owns that domain. So `src/safe-fetch.js` only contacts https hostnames on the default port, checks every resolved address at connect time (no loopback, private, link-local or metadata ranges), follows no redirects, and caps time and size. `jwks_uri` must be on the issuer's origin, keys are cached for 10 minutes, and `EVP_ALLOWED_ISSUERS` restricts issuers to a list.
+   The token's `iss` is not trusted until the email domain's `_email-verification` TXT record names it, and even then the host belongs to whoever owns that domain. So `src/safe-fetch.js` only contacts https hostnames on the default port, checks every resolved address at connect time (no loopback, private, link-local or metadata ranges; IPv6 only from global unicast, minus the ranges that embed an IPv4 address), follows no redirects, and caps the total time, the idle time and the size. `jwks_uri` must be on the issuer's origin, keys are cached for 10 minutes, and `EVP_ALLOWED_ISSUERS` restricts issuers to a list.
 2. Otherwise it emails a code from `src/codes.js`: 6 digits, 10 minute expiry, 5 attempts, single use, stored as an HMAC, bound to the site's origin, with a 60 s resend cooldown and per-address and per-IP hourly limits. The email has the code alone on its own line and an `OTP-Token` header.
 
 ## Scripts

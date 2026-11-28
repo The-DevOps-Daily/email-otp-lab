@@ -8,10 +8,20 @@ import { join } from "node:path";
 import { isBlockedAddress, issuerProblem, safeFetchJson } from "../src/safe-fetch.js";
 
 test("address classifier", () => {
-  for (const a of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "::ffff:169.254.169.254", "64:ff9b::a9fe:a9fe", "not-an-ip"]) {
-    assert.equal(isBlockedAddress(a), true, a);
+  const blockedList = [
+    "127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0",
+    "::1", "::", "fd00::1", "fe80::1", "ff02::1",
+    "::ffff:127.0.0.1", "::ffff:7f00:1", "0:0:0:0:0:ffff:7f00:0001", "::FFFF:A9FE:A9FE", // IPv4-mapped, any form
+    "::127.0.0.1", "::7f00:1", // IPv4-compatible
+    "64:ff9b::a9fe:a9fe", "64:ff9b:1::a9fe:a9fe", // NAT64
+    "2002:7f00:1::", "2002:a9fe:a9fe::1", // 6to4
+    "2001::1", "2001:0:4136:e378::1", "2001:db8::1", // Teredo, documentation
+    "fe80::1%eth0", "not-an-ip",
+  ];
+  for (const a of blockedList) assert.equal(isBlockedAddress(a), true, a);
+  for (const a of ["142.250.74.78", "1.1.1.1", "2606:4700:4700::1111", "2a00:1450:4001:80b::200e", "2001:4860:4860::8888"]) {
+    assert.equal(isBlockedAddress(a), false, a);
   }
-  for (const a of ["142.250.74.78", "1.1.1.1", "2606:4700:4700::1111"]) assert.equal(isBlockedAddress(a), false, a);
 });
 
 test("issuer origin rules", () => {
@@ -31,6 +41,11 @@ const routes = {
   },
   "/big": (res) => res.end(JSON.stringify({ pad: "x".repeat(100_000) })),
   "/slow": () => {},
+  "/trickle": (res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    const t = setInterval(() => res.write(" "), 50);
+    res.on("close", () => clearInterval(t));
+  },
 };
 before(() => {
   dir = mkdtempSync(join(tmpdir(), "otp-lab-"));
@@ -72,7 +87,16 @@ test("responses over the size cap are refused", async () => {
 });
 
 test("slow responses time out", async () => {
-  await assert.rejects(safeFetchJson(url("/slow"), { lookup: toLoopback, isBlocked: testOnlyAllowLoopback, ca, timeoutMs: 300 }), /timed out/);
+  await assert.rejects(safeFetchJson(url("/slow"), { lookup: toLoopback, isBlocked: testOnlyAllowLoopback, ca, timeoutMs: 300 }), /timed out|exceeded 300 ms/);
+});
+
+test("a server that trickles bytes is cut off by the overall deadline", async () => {
+  const started = Date.now();
+  await assert.rejects(
+    safeFetchJson(url("/trickle"), { lookup: toLoopback, isBlocked: testOnlyAllowLoopback, ca, timeoutMs: 400 }),
+    /exceeded 400 ms/,
+  );
+  assert.ok(Date.now() - started < 2000);
 });
 
 test("http URLs are refused", async () => {

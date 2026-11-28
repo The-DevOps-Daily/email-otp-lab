@@ -8,29 +8,53 @@ import { lookup as dnsLookup } from "node:dns";
 import { request } from "node:https";
 import { BlockList, isIP } from "node:net";
 
-const blocked = new BlockList();
+const blockedV4 = new BlockList();
 for (const [net, prefix] of [
   ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16],
   ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15],
   ["198.51.100.0", 24], ["203.0.113.0", 24], ["224.0.0.0", 4], ["240.0.0.0", 4],
-]) blocked.addSubnet(net, prefix, "ipv4");
-for (const [net, prefix] of [
-  // IPv4-mapped (::ffff:0:0/96) is handled in isBlockedAddress: Node's
-  // BlockList would also match plain IPv4 addresses against it.
-  ["::", 128], ["::1", 128], ["100::", 64], ["2001:db8::", 32],
-  ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
-]) blocked.addSubnet(net, prefix, "ipv6");
+]) blockedV4.addSubnet(net, prefix, "ipv4");
 
-/** True for loopback, private, link-local (cloud metadata), CGNAT, documentation and multicast. */
+/** Expand any written form of an IPv6 address to its eight 16-bit groups. */
+export function ipv6Groups(address) {
+  let a = address.toLowerCase().split("%")[0];
+  const v4 = /(\d+\.\d+\.\d+\.\d+)$/.exec(a);
+  if (v4) {
+    const o = v4[1].split(".").map(Number);
+    a = a.slice(0, -v4[1].length) + ((o[0] << 8) | o[1]).toString(16) + ":" + ((o[2] << 8) | o[3]).toString(16);
+  }
+  const [head, tail] = a.includes("::") ? a.split("::") : [a, null];
+  const h = head ? head.split(":") : [];
+  const t = tail ? tail.split(":") : [];
+  const groups = tail === null ? h : [...h, ...Array(8 - h.length - t.length).fill("0"), ...t];
+  if (groups.length !== 8) throw new Error(`bad IPv6 address ${address}`);
+  return groups.map((g) => parseInt(g, 16));
+}
+
+/**
+ * True unless the address is a plain public unicast address. IPv4 uses a
+ * blocklist. IPv6 uses an allowlist: only global unicast (2000::/3), and
+ * within it not 2001::/23 (Teredo, benchmarking and other special ranges),
+ * 2001:db8::/32 (documentation) or 2002::/16 (6to4, which embeds IPv4).
+ * Everything else is refused, which covers loopback, link-local, ULA,
+ * multicast, IPv4-mapped (::ffff:0:0/96 in any written form),
+ * IPv4-compatible (::/96) and NAT64 (64:ff9b::/96, 64:ff9b:1::/48).
+ */
 export function isBlockedAddress(address) {
   const family = isIP(address);
-  if (family === 0) return true;
-  if (family === 6 && /^64:ff9b::/i.test(address)) return true; // NAT64 can reach any IPv4
-  if (family === 6 && /^::ffff:/i.test(address)) {
-    const v4 = address.slice(7);
-    if (isIP(v4) === 4) return blocked.check(v4, "ipv4");
+  if (family === 4) return blockedV4.check(address, "ipv4");
+  if (family !== 6) return true;
+  let g;
+  try {
+    g = ipv6Groups(address);
+  } catch {
+    return true;
   }
-  return blocked.check(address, family === 4 ? "ipv4" : "ipv6");
+  if ((g[0] & 0xe000) !== 0x2000) return true;
+  if (g[0] === 0x2001 && g[1] < 0x200) return true;
+  if (g[0] === 0x2001 && g[1] === 0xdb8) return true;
+  if (g[0] === 0x2002) return true;
+  return false;
 }
 
 /** An issuer origin we are willing to contact: https, a DNS name, default port. */
@@ -79,6 +103,7 @@ export function safeFetchJson(
           res.resume();
           return reject(new Error(`GET ${url} returned ${res.statusCode}${res.headers.location ? " (redirects are not followed)" : ""}`));
         }
+        res.on("error", reject);
         let size = 0;
         const chunks = [];
         res.on("data", (c) => {
@@ -98,6 +123,10 @@ export function safeFetchJson(
         });
       },
     );
+    // `timeout` above is an idle timeout; a server that sends one byte at a
+    // time never trips it. The deadline bounds the whole request.
+    const deadline = setTimeout(() => req.destroy(new Error(`GET ${url} exceeded ${timeoutMs} ms`)), timeoutMs);
+    req.on("close", () => clearTimeout(deadline));
     req.on("timeout", () => req.destroy(new Error(`GET ${url} timed out`)));
     req.on("error", reject);
     req.end();
