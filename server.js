@@ -24,7 +24,7 @@ const LOG = process.env.EVP_LOG ?? "results/server-log.jsonl";
 const LOG_MAX_BYTES = Number(process.env.EVP_LOG_MAX_BYTES ?? 5 * 1024 * 1024);
 const SESSION_TTL_MS = 30 * 60_000;
 const SESSION_MAX = 10_000;
-const POSTS_PER_IP_PER_10_MIN = 30;
+const POSTS_PER_IP_PER_10_MIN = Number(process.env.EVP_POSTS_PER_IP_PER_10_MIN ?? 30);
 const MAX_EVT_IN_FLIGHT = 8;
 const EVT_DEADLINE_MS = 10_000;
 
@@ -37,16 +37,43 @@ let logBytes = existsSync(LOG) ? statSync(LOG).size : 0;
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 // The log is bounded by rotation, not by going quiet: at the cap the file
-// moves to <log>.1 (replacing the previous one) and logging continues, so
-// filling the log never turns logging off.
-function log(event) {
+// moves to <log>.1 and older files shift up to <log>.5, and logging
+// continues. A demo keeps files on disk; in production, send these events to
+// an append-only log sink that a client cannot flood out.
+const LOG_KEEP = 5;
+function writeLine(event) {
   const line = JSON.stringify({ at: new Date().toISOString(), ...event }) + "\n";
   if (logBytes + line.length > LOG_MAX_BYTES && logBytes > 0) {
+    for (let i = LOG_KEEP - 1; i >= 1; i--) if (existsSync(`${LOG}.${i}`)) renameSync(`${LOG}.${i}`, `${LOG}.${i + 1}`);
     renameSync(LOG, `${LOG}.1`);
     logBytes = 0;
   }
   logBytes += line.length;
   appendFileSync(LOG, line);
+}
+
+// Events a client can trigger without being verified (bad tokens, wrong
+// codes) are rate limited per IP, so one client cannot rotate everyone
+// else's lines away. Dropped lines are counted and reported in one line.
+const LOG_LINES_PER_IP_PER_10_MIN = 20;
+const logBudget = new Map(); // ip -> { start, used, dropped }
+function log(event, { ip } = {}) {
+  if (ip === undefined) return writeLine(event);
+  const now = Date.now();
+  let b = logBudget.get(ip);
+  if (!b || now - b.start > 10 * 60_000) {
+    if (b?.dropped) writeLine({ event: "log_rate_limited", ip, dropped_lines: b.dropped });
+    b = { start: now, used: 0, dropped: 0 };
+    logBudget.delete(ip);
+    logBudget.set(ip, b);
+    if (logBudget.size > 50_000) logBudget.delete(logBudget.keys().next().value);
+  }
+  if (b.used >= LOG_LINES_PER_IP_PER_10_MIN) {
+    if (b.dropped++ === 0) writeLine({ event: "log_rate_limited", ip, note: "further lines from this IP are counted, not written, for 10 minutes" });
+    return;
+  }
+  b.used += 1;
+  writeLine({ ...event, ip });
 }
 
 function page(body) {
@@ -207,7 +234,10 @@ const server = createServer(async (req, res) => {
             }
             return complete(res, s, email, `by ${ok.iss}, no email sent`);
           } catch (err) {
-            log({ event: "evt_rejected", step: err.step, reason: String(err.message).slice(0, 200), token_length: form.token.length });
+            log(
+              { event: "evt_rejected", step: err.step, reason: String(err.message).slice(0, 200), token_length: form.token.length },
+              { ip: req.socket.remoteAddress },
+            );
           }
         } else {
           log({ event: "evt_absent", email });
@@ -235,7 +265,8 @@ const server = createServer(async (req, res) => {
       // /verify
       if (!s.email) return fail(res, 400, "Start from the sign-up page.");
       const r = store.verify({ email: s.email, origin: req.headers.origin, code: form.code });
-      log({ event: "code_checked", email: s.email, ok: r.ok, reason: r.reason });
+      if (r.ok) log({ event: "code_checked", email: s.email, ok: true });
+      else log({ event: "code_checked", email: s.email, ok: false, reason: r.reason }, { ip: req.socket.remoteAddress });
       if (r.ok) return complete(res, s, s.email, "by emailed code");
       res.statusCode = 400;
       return res.end(codeForm(s.email, `That did not work (${r.reason}).`));

@@ -13,7 +13,7 @@ let child, dir;
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "otp-lab-server-"));
   child = spawn(process.execPath, ["server.js"], {
-    env: { ...process.env, PORT: String(port), APP_ORIGIN: origin, EVP_LOG: join(dir, "log.jsonl"), EVP_LOG_MAX_BYTES: "400", SMTPFAST_API_KEY: "" },
+    env: { ...process.env, PORT: String(port), APP_ORIGIN: origin, EVP_LOG: join(dir, "log.jsonl"), EVP_LOG_MAX_BYTES: "400", EVP_POSTS_PER_IP_PER_10_MIN: "1000", SMTPFAST_API_KEY: "" },
     stdio: ["ignore", "pipe", "inherit"],
   });
   await new Promise((resolve) => child.stdout.once("data", resolve));
@@ -65,13 +65,27 @@ test("a bad token falls back to a code instead of verifying", async () => {
   assert.match(await res.text(), /6-digit code/);
 });
 
-test("a full log rotates and logging continues", async () => {
-  for (let i = 0; i < 4; i++) {
+test("a full log rotates through five files and logging continues", async () => {
+  for (let i = 0; i < 12; i++) {
     const cookie = await newSession();
-    await form("/start", { email: `rot${i}@example.com`, token: "bad~token" }, { cookie });
+    await form("/start", { email: `rot${i}@example.com` }, { cookie });
   }
-  assert.ok(existsSync(join(dir, "log.jsonl.1")), "rotated file exists");
+  for (const n of [1, 2, 3, 4, 5]) assert.ok(existsSync(join(dir, `log.jsonl.${n}`)), `log.jsonl.${n}`);
+  assert.ok(!existsSync(join(dir, "log.jsonl.6")));
   const current = readFileSync(join(dir, "log.jsonl"), "utf8");
   assert.ok(current.length <= 400 + 300);
-  assert.match(current, /rot3@example.com/); // the newest events are still logged
+  assert.match(current, /rot11@example.com/); // the newest events are still logged
+});
+
+test("unverified events are rate limited per IP with one summary line", async () => {
+  const cookie = await newSession();
+  await form("/start", { email: "c@example.com" }, { cookie });
+  for (let i = 0; i < 25; i++) await form("/verify", { code: "000000" }, { cookie });
+  const all = [0, 1, 2, 3, 4, 5]
+    .map((n) => join(dir, n ? `log.jsonl.${n}` : "log.jsonl"))
+    .filter(existsSync)
+    .map((f) => readFileSync(f, "utf8"))
+    .join("");
+  const limited = all.split("\n").filter((l) => l.includes('"log_rate_limited"'));
+  assert.equal(limited.length, 1);
 });
